@@ -1,6 +1,10 @@
 #!/usr/bin/env python
 from misc.utility.scons_hints import *
 
+import os
+
+import web_builders
+
 from methods import print_error
 from platform_methods import combine_libs_ar, filter_file_libs
 
@@ -8,7 +12,6 @@ Import("env")
 
 # The HTTP server "targets". Run with "scons p=web serve", or "scons p=web run"
 if "serve" in COMMAND_LINE_TARGETS or "run" in COMMAND_LINE_TARGETS:
-    import os
     import sys
 
     from serve import serve
@@ -43,6 +46,30 @@ else:
 
 if env["target"] == "editor":
     env.add_source_files(web_files, "editor/*.cpp")
+
+if env["proxy_to_pthread"]:
+    # Overrides Emscripten's own copy, see web_builders.py.
+    emscripten_lib = os.path.join(os.path.dirname(env.WhereIs("emcc")), "system", "lib")
+    proxying_env = env.Clone()
+    proxying_env.disable_warnings()
+    proxying_env.Prepend(
+        CPPPATH=[
+            os.path.join(emscripten_lib, path)
+            for path in (
+                "libc/musl/src/include",
+                "libc/musl/src/internal",
+                "libc/musl/arch/emscripten",
+                "pthread",
+                "libc",
+            )
+        ]
+    )
+    proxying_source = proxying_env.CommandNoCache(
+        "emscripten_proxying_legacy.gen.c",
+        os.path.join(emscripten_lib, "pthread", "proxying_legacy.c"),
+        env.Run(web_builders.make_proxying_legacy),
+    )
+    web_files += proxying_env.Object(proxying_source)
 
 sys_env = env.Clone()
 sys_env.AddJSLibraries([
