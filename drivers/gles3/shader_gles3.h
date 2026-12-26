@@ -94,6 +94,7 @@ private:
 			LocalVector<GLint> uniform_location;
 			LocalVector<GLint> texture_uniform_locations;
 			bool build_queued = false;
+			bool link_pending = false; // Compiling, and nothing has asked for the result yet.
 			bool ok = false;
 			Specialization() {
 				id = 0;
@@ -107,6 +108,7 @@ private:
 
 	void _get_uniform_locations(Version::Specialization &spec, Version *p_version);
 	void _compile_specialization(Version::Specialization &spec, uint32_t p_variant, Version *p_version, uint64_t p_specialization);
+	void _finish_specialization(Version::Specialization &spec, Version *p_version);
 
 	void _clear_version(Version *p_version);
 	void _initialize_version(Version *p_version);
@@ -213,6 +215,10 @@ protected:
 			spec = version->variants[p_variant].getptr(specialization_default_mask);
 		}
 
+		if (spec && spec->link_pending) {
+			_finish_specialization(*spec, version);
+		}
+
 		if (!spec || !spec->ok) {
 			WARN_PRINT_ONCE("shader failed to compile, unable to bind shader.");
 			return false;
@@ -242,6 +248,10 @@ public:
 	void version_set_code(RID p_version, const HashMap<String, String> &p_code, const String &p_uniforms, const String &p_vertex_globals, const String &p_fragment_globals, const Vector<String> &p_custom_defines, const LocalVector<ShaderGLES3::TextureUniformData> &p_texture_uniforms, bool p_initialize = false);
 
 	bool version_is_valid(RID p_version);
+
+	// Starts compiling a shader if it isn't yet, without waiting for it. Returns whether binding it now wouldn't wait
+	// for a compile started by an earlier request.
+	bool version_request_shader(RID p_version, int p_variant, uint64_t p_specialization);
 
 	bool version_free(RID p_version);
 

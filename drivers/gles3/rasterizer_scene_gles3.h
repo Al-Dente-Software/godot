@@ -686,6 +686,7 @@ private:
 		uint64_t spec_constant_base_flags = 0;
 		bool force_wireframe = false;
 		Vector2 uv_offset = Vector2(0, 0);
+		bool wait_for_shaders = false; // Drawing what an earlier call left for later, its shaders compiling.
 
 		RenderListParameters(GeometryInstanceSurface **p_elements, int p_element_count, bool p_reverse_cull, uint64_t p_spec_constant_base_flags, bool p_force_wireframe = false, Vector2 p_uv_offset = Vector2()) {
 			elements = p_elements;

@@ -3335,6 +3335,9 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 	}
 
 	bool should_request_redraw = false;
+#ifdef WEB_ENABLED
+	LocalVector<GeometryInstanceSurface *> waiting_for_shaders;
+#endif
 	if constexpr (p_pass_mode != PASS_MODE_DEPTH && p_pass_mode != PASS_MODE_MOTION_VECTORS) {
 		// Don't count elements during depth pre-pass or motion vector pass to match the RD renderers.
 		if (p_render_data->render_info) {
@@ -3412,6 +3415,9 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 		 * Disable depth draw
 		 */
 
+#ifdef WEB_ENABLED
+		bool compiling = false;
+#endif
 		for (int32_t pass = 0; pass < MAX(1, int32_t(inst->light_passes.size() + p_render_data->directional_shadow_count)); pass++) {
 			if constexpr (p_pass_mode == PASS_MODE_DEPTH || p_pass_mode == PASS_MODE_SHADOW || p_pass_mode == PASS_MODE_MOTION_VECTORS) {
 				if (pass > 0) {
@@ -3790,6 +3796,19 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 			}
 
 			if (prev_shader != shader || prev_variant != instance_variant || spec_constants != prev_spec_constants) {
+#ifdef WEB_ENABLED
+				// Shaders can take over a second to compile in a browser, but it compiles many at once: start all the ones
+				// this list needs, and draw what uses them at the end. Transparent objects have to be drawn in order.
+				if constexpr (p_pass_mode != PASS_MODE_COLOR_TRANSPARENT) {
+					if (!p_params->wait_for_shaders && !material_storage->shaders.scene_shader.version_request_shader(shader->version, instance_variant, spec_constants) && !compiling) {
+						compiling = true;
+						waiting_for_shaders.push_back(surf);
+					}
+					if (compiling) {
+						continue; // Its later passes too, once their shaders are requested.
+					}
+				}
+#endif
 				bool success = material_storage->shaders.scene_shader.version_bind_shader(shader->version, instance_variant, spec_constants);
 				if (!success) {
 					break;
@@ -3804,6 +3823,12 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 
 				material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::OPAQUE_PREPASS_THRESHOLD, opaque_prepass_threshold, shader->version, instance_variant, spec_constants);
 			}
+
+#ifdef WEB_ENABLED
+			if (compiling) {
+				continue;
+			}
+#endif
 
 			// Pass in lighting uniforms.
 			if constexpr (p_pass_mode == PASS_MODE_COLOR || p_pass_mode == PASS_MODE_COLOR_TRANSPARENT) {
@@ -4168,6 +4193,16 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 			}
 		}
 	}
+
+#ifdef WEB_ENABLED
+	if (!waiting_for_shaders.is_empty()) {
+		RenderListParameters waiting_params = *p_params;
+		waiting_params.elements = waiting_for_shaders.ptr();
+		waiting_params.element_count = waiting_for_shaders.size();
+		waiting_params.wait_for_shaders = true;
+		_render_list_template<p_pass_mode>(&waiting_params, p_render_data, 0, waiting_for_shaders.size(), p_alpha_pass);
+	}
+#endif
 
 	// Make the actual redraw request
 	if (should_request_redraw) {

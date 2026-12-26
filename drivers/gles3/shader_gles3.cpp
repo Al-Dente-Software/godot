@@ -448,6 +448,18 @@ void ShaderGLES3::_compile_specialization(Version::Specialization &spec, uint32_
 
 	glLinkProgram(spec.id);
 
+#ifdef WEB_ENABLED
+	// Left to the browser's compiler threads until the program is needed.
+	spec.link_pending = true;
+#else
+	_finish_specialization(spec, p_version);
+#endif
+}
+
+void ShaderGLES3::_finish_specialization(Version::Specialization &spec, Version *p_version) {
+	spec.link_pending = false;
+
+	GLint status;
 	glGetProgramiv(spec.id, GL_LINK_STATUS, &status);
 	if (status == GL_FALSE) {
 		GLsizei iloglen;
@@ -728,6 +740,26 @@ void ShaderGLES3::_clear_version(Version *p_version) {
 	}
 
 	p_version->variants.clear();
+}
+
+bool ShaderGLES3::version_request_shader(RID p_version, int p_variant, uint64_t p_specialization) {
+	ERR_FAIL_INDEX_V(p_variant, variant_count, true);
+
+	Version *version = version_owner.get_or_null(p_version);
+	ERR_FAIL_NULL_V(version, true);
+
+	if (version->variants.is_empty()) {
+		_initialize_version(version);
+	}
+
+	Version::Specialization *spec = version->variants[p_variant].getptr(p_specialization);
+	if (!spec) {
+		Version::Specialization s;
+		_compile_specialization(s, p_variant, version, p_specialization);
+		version->variants[p_variant].insert(p_specialization, s);
+		return !s.link_pending;
+	}
+	return !spec->link_pending;
 }
 
 void ShaderGLES3::_initialize_version(Version *p_version) {
