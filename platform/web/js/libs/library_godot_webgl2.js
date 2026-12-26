@@ -36,10 +36,11 @@ const GodotWebGL2 = {
 	// Since we have to support older (pre 2.0.17) emscripten versions, we add this wrapper function instead.
 	godot_webgl2_glGetBufferSubData__proxy: 'sync',
 	godot_webgl2_glGetBufferSubData__sig: 'vippp',
-	godot_webgl2_glGetBufferSubData__deps: ['$GL', 'emscripten_webgl_get_current_context'],
+	godot_webgl2_glGetBufferSubData__deps: ['$GL'],
 	godot_webgl2_glGetBufferSubData: function (target, offset, size, data) {
-		const gl_context_handle = _emscripten_webgl_get_current_context();
-		const gl = GL.getContext(gl_context_handle);
+		// Not emscripten_webgl_get_current_context(): that's the calling thread's own, and with a context proxied from
+		// another thread (PROXY_TO_PTHREAD) the main thread running this has none, so nothing would be read.
+		const gl = GL.currentContext;
 		if (gl) {
 			gl.GLctx['getBufferSubData'](target, offset, HEAPU8, data, size);
 		}
