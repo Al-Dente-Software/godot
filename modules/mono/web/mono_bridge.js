@@ -44,10 +44,13 @@ const Godot = async (moduleConfig) => { // eslint-disable-line no-unused-vars
 	// dynamic module import.
 	const dotnetjs = await import('./_framework/dotnet.js');
 	const dotnet = dotnetjs.dotnet;
+	// Written by the GodotGenerateAppBundle target of Godot.NET.Sdk.
+	const boot = await import('./_framework/godot.boot.js');
 
 	dotnet
 		// Pass emscripten config.
 		.withModuleConfig(moduleConfig)
+		.withConfig(boot.config)
 		.withConfig({
 			// We passed -sPTHREAD_POOL_SIZE=0 as C# depend on it, but C# provides its own
 			// setting to configure the initial thread pool size that we can use instead.

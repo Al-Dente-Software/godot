@@ -53,6 +53,66 @@
     <EmccExtraLDFlags>@(GodotEmccExtraLDFlag->'%(Identity)', ' ')</EmccExtraLDFlags>
   </PropertyGroup>
 
+  <!--
+  .NET 11 removed the target that made an app bundle for projects that don't use the WebAssembly SDK, which is
+  built around ASP.NET's static web assets. This makes the same layout: the published assemblies, the native
+  files we linked, the .NET loader, and the loader's configuration for modules/mono/web/mono_bridge.js.
+  -->
+  <Target Name="GodotGenerateAppBundle" AfterTargets="WasmTriggerPublishApp" Condition=" '$(WasmBuildingForNestedPublish)' != 'true' ">
+    <PropertyGroup>
+      <_GodotRuntimePackNativeDir>@(ResolvedRuntimePack->'%(PackageDirectory)/runtimes/browser-wasm/native/')</_GodotRuntimePackNativeDir>
+      <_GodotFrameworkDir>$([MSBuild]::NormalizeDirectory('$(PublishDir)', 'AppBundle', '_framework'))</_GodotFrameworkDir>
+      <_GodotRuntimeConfig>{}</_GodotRuntimeConfig>
+      <_GodotRuntimeConfig Condition="Exists('$(ProjectRuntimeConfigFilePath)')">$([System.IO.File]::ReadAllText('$(ProjectRuntimeConfigFilePath)'))</_GodotRuntimeConfig>
+      <_GodotGlobalizationMode>all</_GodotGlobalizationMode>
+      <_GodotGlobalizationMode Condition=" '$(InvariantGlobalization)' == 'true' ">invariant</_GodotGlobalizationMode>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <!-- Satellite assemblies are left out, they'd need a culture other than the invariant one. -->
+      <_GodotBundleAssembly Include="@(WasmAssembliesFinal)" Condition=" '%(Extension)' == '.dll' and '%(WasmAssembliesFinal.CultureName)' == '' " />
+      <_GodotBundleCoreAssembly Include="@(_GodotBundleAssembly)" Condition=" '%(Filename)' == 'System.Private.CoreLib' or '%(Filename)' == 'System.Runtime.InteropServices.JavaScript' " />
+      <_GodotBundleAssembly Remove="@(_GodotBundleCoreAssembly)" />
+      <_GodotBundleIcu Include="$(_GodotRuntimePackNativeDir)icudt.dat" Condition=" '$(InvariantGlobalization)' != 'true' " />
+      <_GodotBundleFile Include="@(_GodotBundleAssembly);@(_GodotBundleCoreAssembly);@(_GodotBundleIcu)" />
+      <_GodotBundleFile Include="@(WasmNativeAsset)" Condition=" '%(Extension)' != '.symbols' " />
+      <_GodotBundleFile Include="$(_GodotRuntimePackNativeDir)dotnet.js;$(_GodotRuntimePackNativeDir)dotnet.runtime.js" />
+    </ItemGroup>
+
+    <Error Text="No assemblies to bundle for the web." Condition=" '@(_GodotBundleAssembly)' == '' " />
+
+    <PropertyGroup>
+      <_GodotBootConfig>export const config = {
+  "mainAssemblyName": "$(TargetName)",
+  "globalizationMode": "$(_GodotGlobalizationMode)",
+  "runtimeConfig": $(_GodotRuntimeConfig),
+  "resources": {
+    "jsModuleNative": [{ "name": "dotnet.native.js" }],
+    "jsModuleRuntime": [{ "name": "dotnet.runtime.js" }],
+    "wasmNative": [{ "name": "dotnet.native.wasm" }],
+    "icu": [@(_GodotBundleIcu->'{ "name": "%(Filename)%(Extension)", "virtualPath": "%(Filename)%(Extension)" }', ', ')],
+    "coreAssembly": [@(_GodotBundleCoreAssembly->'{ "name": "%(Filename)%(Extension)", "virtualPath": "%(Filename)%(Extension)" }', ', ')],
+    "assembly": [@(_GodotBundleAssembly->'{ "name": "%(Filename)%(Extension)", "virtualPath": "%(Filename)%(Extension)" }', ', ')]
+  }
+}</_GodotBootConfig>
+    </PropertyGroup>
+
+    <RemoveDir Directories="$(_GodotFrameworkDir)" />
+    <Copy SourceFiles="@(_GodotBundleFile)" DestinationFolder="$(_GodotFrameworkDir)" />
+    <WriteLinesToFile File="$(_GodotFrameworkDir)godot.boot.js" Lines="$([MSBuild]::Escape('$(_GodotBootConfig)'))" Overwrite="true" />
+  </Target>
+
+  <!--
+  The runtime's runtime.c includes the generated table of native call signatures, but .NET doesn't list the table as
+  a dependency. Without this a build with new signatures keeps the old table, and aborts when it calls one of them.
+  -->
+  <Target Name="GodotAddRuntimeDependencies" BeforeTargets="_WasmCompileNativeSourceFiles">
+    <ItemGroup>
+      <_WasmRuntimePackSrcFile Condition=" '%(Filename)%(Extension)' == 'runtime.c' "
+                               Dependencies="%(_WasmRuntimePackSrcFile.Dependencies);$(_WasmInterpToNativeTablePath)" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="GodotCheckLibGodotPath" BeforeTargets="Build">
     <Error Text="Cannot build with empty 'BaseLibGodotPath'." Condition=" $(_BaseLibGodotPath) == '' " />
     <Error Text="Cannot find 'libgodot.a' in expected place." Condition=" !Exists('$(_BaseLibGodotPath)\libgodot.a') " />
