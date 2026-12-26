@@ -407,7 +407,15 @@ void EditorExportPlatformWeb::get_export_options(List<ExportOption> *r_options) 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "progressive_web_app/icon_512x512", PROPERTY_HINT_FILE, "*.png,*.webp,*.svg"), ""));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::COLOR, "progressive_web_app/background_color", PROPERTY_HINT_COLOR_NO_ALPHA), Color()));
 
-	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "threads/emscripten_pool_size"), 8));
+#ifdef MODULE_MONO_ENABLED
+	// Has to cover every thread .NET and Godot will use: a thread that has to wait for a new worker never starts.
+	// That's up to 8 for .NET's thread pool (ThreadPoolMaxThreads in Browser.props) and 4 for Godot's, and the rest
+	// for the main thread, the .NET runtime's own threads, and any that the project or an extension creates.
+	const int default_emscripten_pool_size = 24;
+#else
+	const int default_emscripten_pool_size = 8;
+#endif
+	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "threads/emscripten_pool_size"), default_emscripten_pool_size));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "threads/godot_pool_size"), 4));
 }
 
