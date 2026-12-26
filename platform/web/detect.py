@@ -323,6 +323,12 @@ def configure(env: "SConsEnvironment"):
     env.Append(CCFLAGS=["-sSUPPORT_LONGJMP='wasm'"])
     env.Append(LINKFLAGS=["-sSUPPORT_LONGJMP='wasm'"])
 
+    # The .NET SDK does the final link of the static library, with the standard exception handling instructions.
+    # Emscripten defaults to the legacy ones (also for long jumps), and a module that mixes them does not load.
+    if env["library_type"] == "static_library":
+        env.Append(CCFLAGS=["-sWASM_LEGACY_EXCEPTIONS=0"])
+        env.Append(LINKFLAGS=["-sWASM_LEGACY_EXCEPTIONS=0"])
+
     # Allow increasing memory buffer size during runtime. This is efficient
     # when using WebAssembly (in comparison to asm.js) and works well for
     # us since we don't know requirements at compile-time.
