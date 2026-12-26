@@ -23,6 +23,10 @@
     <DirectPInvoke Include="libgodot" />
     <NativeLibrary Include="$(_BaseLibGodotPath)\libgodot.a" />
 
+    <!-- GDExtensions built as static libraries, and the code that registers them. -->
+    <NativeFileReference Include="$(_BaseLibGodotPath)\static_extensions\*.a" />
+    <NativeFileReference Include="$(_BaseLibGodotPath)\static_extensions\*.c" />
+
     <_GodotJsLibraries Include="$(_BaseLibGodotPath)\js_library\**\*.js" />
     <_GodotPreJs Include="$(_BaseLibGodotPath)\pre_js\**\*.js" />
     <_GodotPostJs Include="$(_BaseLibGodotPath)\post_js\**\*.js" />

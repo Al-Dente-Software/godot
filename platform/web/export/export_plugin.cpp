@@ -374,6 +374,10 @@ void EditorExportPlatformWeb::get_preset_features(const Ref<EditorExportPreset> 
 		r_features->push_back("web_extensions");
 	} else {
 		r_features->push_back("web_noextensions");
+#ifdef MODULE_MONO_ENABLED
+		// .NET links the final binary on export, so it can include extensions built as static libraries.
+		r_features->push_back("web_static_extensions");
+#endif
 	}
 	r_features->push_back("wasm32");
 }

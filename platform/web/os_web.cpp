@@ -183,6 +183,14 @@ bool OS_Web::_check_internal_feature_support(const String &p_feature) {
 #endif
 	}
 
+	if (p_feature == "web_static_extensions") {
+#if defined(LIBGODOT_ENABLED) && !defined(WEB_DLINK_ENABLED)
+		return true;
+#else
+		return false;
+#endif
+	}
+
 	if (godot_js_os_has_feature(p_feature.utf8().get_data())) {
 		return true;
 	}
@@ -304,6 +312,44 @@ Error OS_Web::get_entropy(uint8_t *r_buffer, int p_bytes) {
 	return OK;
 }
 
+// Extensions register from constructors, before Godot is set up, so this must not need any initialization.
+static GodotWebStaticGDExtension *static_extensions = nullptr;
+
+extern "C" void godot_web_register_static_gdextension(GodotWebStaticGDExtension *p_extension) {
+	p_extension->next = static_extensions;
+	static_extensions = p_extension;
+}
+
+#ifndef WEB_DLINK_ENABLED
+Error OS_Web::open_dynamic_library(const String &p_path, void *&p_library_handle, GDExtensionData *p_data) {
+	ERR_FAIL_NULL_V_MSG(static_extensions, ERR_CANT_OPEN, vformat("Can't open dynamic library: %s. This build has no dynamic linking support, and no extensions were linked into it.", p_path));
+
+	// All static extensions live in the main module, they are told apart by their entry symbol.
+	p_library_handle = &static_extensions;
+
+	if (p_data != nullptr && p_data->r_resolved_path != nullptr) {
+		*p_data->r_resolved_path = p_path.get_file();
+	}
+
+	return OK;
+}
+
+Error OS_Web::close_dynamic_library(void *p_library_handle) {
+	return OK; // Part of the main module, can't be unloaded.
+}
+
+Error OS_Web::get_dynamic_library_symbol_handle(void *p_library_handle, const String &p_name, void *&p_symbol_handle, bool p_optional) {
+	for (GodotWebStaticGDExtension *extension = static_extensions; extension != nullptr; extension = extension->next) {
+		if (p_name == extension->entry_symbol) {
+			p_symbol_handle = extension->entry_function;
+			return OK;
+		}
+	}
+
+	ERR_FAIL_COND_V_MSG(!p_optional, ERR_CANT_RESOLVE, vformat("Can't resolve symbol %s. No extension with that entry symbol was linked into this build.", p_name));
+	return ERR_CANT_RESOLVE;
+}
+#else
 Error OS_Web::open_dynamic_library(const String &p_path, void *&p_library_handle, GDExtensionData *p_data) {
 	String path = p_path.get_file();
 	p_library_handle = dlopen(path.utf8().get_data(), RTLD_NOW);
@@ -315,6 +361,7 @@ Error OS_Web::open_dynamic_library(const String &p_path, void *&p_library_handle
 
 	return OK;
 }
+#endif // WEB_DLINK_ENABLED
 
 OS_Web *OS_Web::get_singleton() {
 	return static_cast<OS_Web *>(OS::get_singleton());
