@@ -48,7 +48,7 @@
 #include "modules/modules_enabled.gen.h" // IWYU pragma: keep. For mono.
 #include "modules/svg/image_loader_svg.h"
 
-Error EditorExportPlatformWeb::_extract_template(const String &p_template, const String &p_dir, const String &p_name, bool pwa) {
+Error EditorExportPlatformWeb::_extract_template(const String &p_template, const String &p_dir, const String &p_name, bool pwa, TemplateExtractionMode p_mode) {
 	Ref<FileAccess> io_fa;
 	zlib_filefunc_def io = zipio_create_io(&io_fa);
 	unzFile pkg = unzOpen2(p_template.utf8().get_data(), &io);
@@ -71,9 +71,15 @@ Error EditorExportPlatformWeb::_extract_template(const String &p_template, const
 		unzGetCurrentFileInfo(pkg, &info, fname, 16384, nullptr, 0, nullptr, 0);
 
 		String file = String::utf8(fname);
+		const bool is_libgodot = file.begins_with("libgodot/");
 
 		// Skip folders.
 		if (file.ends_with("/")) {
+			continue;
+		}
+
+		if ((p_mode == TEMPLATE_EXTRACT_LIBGODOT && !is_libgodot) ||
+				(p_mode == TEMPLATE_EXTRACT_REGULAR && is_libgodot)) {
 			continue;
 		}
 
@@ -90,7 +96,12 @@ Error EditorExportPlatformWeb::_extract_template(const String &p_template, const
 		unzCloseCurrentFile(pkg);
 
 		//write
-		String dst = p_dir.path_join(file.replace("godot", p_name));
+		String dst = p_dir.path_join(is_libgodot ? file : file.replace("godot", p_name));
+		String dst_dir = dst.get_base_dir();
+		if (!DirAccess::exists(dst_dir)) {
+			DirAccess::make_dir_recursive_absolute(dst_dir);
+		}
+
 		Ref<FileAccess> f = FileAccess::open(dst, FileAccess::WRITE);
 		if (f.is_null()) {
 			add_message(EXPORT_MESSAGE_ERROR, TTR("Prepare Templates"), vformat(TTR("Could not write file: \"%s\"."), dst));
@@ -422,17 +433,19 @@ Ref<Texture2D> EditorExportPlatformWeb::get_logo() const {
 }
 
 bool EditorExportPlatformWeb::has_valid_export_configuration(const Ref<EditorExportPreset> &p_preset, String &r_error, bool &r_missing_templates, bool p_debug) const {
-#ifdef MODULE_MONO_ENABLED
-	// Don't check for additional errors, as this particular error cannot be resolved.
-	r_error += TTR("Exporting to Web is currently not supported in Godot 4 when using C#/.NET. Use Godot 3 to target Web with C#/Mono instead.") + "\n";
-	r_error += TTR("If this project does not use C#, use a non-C# editor build to export the project.") + "\n";
-	return false;
-#else
-
 	String err;
 	bool valid = false;
 	bool extensions = (bool)p_preset->get("variant/extensions_support");
 	bool thread_support = (bool)p_preset->get("variant/thread_support");
+
+#ifdef MODULE_MONO_ENABLED
+	// Web export is still a work in progress, keep a message as a warning.
+	err += TTR("Exporting to Web when using C#/.NET is experimental.") + "\n";
+	if (extensions) {
+		r_error += TTR("Exporting C#/.NET with GDExtensions is currently not supported.") + "\n";
+		return false;
+	}
+#endif
 
 	// Look for export templates (first official, and if defined custom templates).
 	bool dvalid = exists_export_template(_get_template_name(extensions, thread_support, true), &err);
@@ -459,7 +472,6 @@ bool EditorExportPlatformWeb::has_valid_export_configuration(const Ref<EditorExp
 	}
 
 	return valid;
-#endif // !MODULE_MONO_ENABLED
 }
 
 bool EditorExportPlatformWeb::has_valid_project_configuration(const Ref<EditorExportPreset> &p_preset, String &r_error) const {
@@ -491,8 +503,6 @@ List<String> EditorExportPlatformWeb::get_binary_extensions(const Ref<EditorExpo
 }
 
 Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, BitField<EditorExportPlatform::DebugFlags> p_flags, bool p_notify) {
-	ExportNotifier notifier(*this, p_preset, p_debug, p_path, p_flags, p_notify);
-
 	const String custom_debug = p_preset->get("custom_template/debug");
 	const String custom_release = p_preset->get("custom_template/release");
 	const String custom_html = p_preset->get("html/custom_html_shell");
@@ -522,10 +532,30 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 		return ERR_FILE_NOT_FOUND;
 	}
 
+	Error error = OK;
+
+#ifdef MODULE_MONO_ENABLED
+	// The .NET export plugin needs the static LibGodot payload before export
+	// begins, but the regular template files should retain their usual place in
+	// the export lifecycle.
+	error = _extract_template(template_path, base_dir, base_name, pwa, TEMPLATE_EXTRACT_LIBGODOT);
+	if (error) {
+		// Message is supplied by the subroutine method.
+		return error;
+	}
+#endif
+
+	ExportNotifier notifier(*this, p_preset, p_debug, p_path, p_flags, p_notify);
+
+	// Check if any export plugin failed.
+	if (get_worst_message_type() == EXPORT_MESSAGE_ERROR) {
+		return ERR_SCRIPT_FAILED;
+	}
+
 	// Export pck and shared objects
 	Vector<SharedObject> shared_objects;
 	String pck_path = base_path + ".pck";
-	Error error = save_pack(p_preset, p_debug, pck_path, &shared_objects);
+	error = save_pack(p_preset, p_debug, pck_path, &shared_objects);
 	if (error != OK) {
 		add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), vformat(TTR("Could not write file: \"%s\"."), pck_path));
 		return error;
@@ -543,8 +573,13 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 		}
 	}
 
-	// Extract templates.
+	// Extract the regular template files after export plugins have prepared their
+	// build outputs. LibGodot was already extracted for the .NET export plugin.
+#ifdef MODULE_MONO_ENABLED
+	error = _extract_template(template_path, base_dir, base_name, pwa, TEMPLATE_EXTRACT_REGULAR);
+#else
 	error = _extract_template(template_path, base_dir, base_name, pwa);
+#endif
 	if (error) {
 		// Message is supplied by the subroutine method.
 		return error;
@@ -614,6 +649,14 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 			// Message is supplied by the subroutine method.
 			return err;
 		}
+	}
+
+	// Remove libgodot related files if they exist.
+	String libgodot_dir = base_dir.path_join("libgodot");
+	if (DirAccess::exists(libgodot_dir)) {
+		Ref<DirAccess> libgodot_dir_da = DirAccess::open(libgodot_dir);
+		libgodot_dir_da->erase_contents_recursive();
+		DirAccess::remove_absolute(libgodot_dir);
 	}
 
 	return OK;
@@ -854,18 +897,10 @@ Error EditorExportPlatformWeb::_export_project(const Ref<EditorExportPreset> &p_
 	Error err = export_project(p_preset, true, basepath + ".html", p_debug_flags);
 	if (err != OK) {
 		// Export generates several files, clean them up on failure.
-		DirAccess::remove_file_or_error(basepath + ".html");
-		DirAccess::remove_file_or_error(basepath + ".offline.html");
-		DirAccess::remove_file_or_error(basepath + ".js");
-		DirAccess::remove_file_or_error(basepath + ".audio.worklet.js");
-		DirAccess::remove_file_or_error(basepath + ".audio.position.worklet.js");
-		DirAccess::remove_file_or_error(basepath + ".service.worker.js");
-		DirAccess::remove_file_or_error(basepath + ".pck");
-		DirAccess::remove_file_or_error(basepath + ".png");
-		DirAccess::remove_file_or_error(basepath + ".side.wasm");
-		DirAccess::remove_file_or_error(basepath + ".wasm");
-		DirAccess::remove_file_or_error(basepath + ".icon.png");
-		DirAccess::remove_file_or_error(basepath + ".apple-touch-icon.png");
+		if (DirAccess::exists(dest)) {
+			Ref<DirAccess> dest_da = DirAccess::open(dest);
+			dest_da->erase_contents_recursive();
+		}
 	}
 	return err;
 }
