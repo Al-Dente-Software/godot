@@ -189,10 +189,30 @@ public:
 		Color color = Color(1.0, 1.0, 1.0, 1.0);
 	};
 
+#ifdef WEB_ENABLED
+	// Creating and deleting GL objects waits for the browser's main thread, and items that redraw every frame free
+	// and make all their polygons again. So names are made many at a time and used again.
+	static constexpr uint32_t SPARE_POLYGON_BATCH = 32;
+	static constexpr uint32_t MAX_SPARE_POLYGONS = 512;
+	static constexpr uint32_t MAX_SPARE_POLYGON_SIZE = 65536;
+#endif
+
 	struct {
 		HashMap<PolygonID, PolygonBuffers> polygons;
 		PolygonID last_id = 0;
+
+#ifdef WEB_ENABLED
+		LocalVector<GLuint> spare_vertex_arrays;
+		// WebGL doesn't let an index buffer be used for anything else, or the other way around.
+		LocalVector<GLuint> spare_vertex_buffers;
+		LocalVector<GLuint> spare_index_buffers;
+#endif
 	} polygon_buffers;
+
+	GLuint _polygon_create_vertex_array();
+	GLuint _polygon_create_buffer(bool p_index);
+	void _polygon_free_vertex_array(GLuint p_vertex_array);
+	void _polygon_free_buffer(GLuint p_buffer, bool p_index);
 
 	RendererCanvasRender::PolygonID request_polygon(const Vector<int> &p_indices, const Vector<Point2> &p_points, const Vector<Color> &p_colors, const Vector<Point2> &p_uvs = Vector<Point2>(), const Vector<int> &p_bones = Vector<int>(), const Vector<float> &p_weights = Vector<float>(), int p_count = -1) override;
 	void free_polygon(PolygonID p_polygon) override;

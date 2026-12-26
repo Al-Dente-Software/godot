@@ -3268,6 +3268,15 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 	SceneShaderGLES3::ShaderVariant shader_variant = SceneShaderGLES3::MODE_COLOR; // Assigned to silence wrong -Wmaybe-initialized
 	uint64_t prev_spec_constants = 0;
 
+#ifdef WEB_ENABLED
+	// Every GL call is a message to the browser's main thread, so don't set what the bound shader already has.
+	bool uniforms_set = false;
+	const GLES3::Mesh::Surface *uniforms_surface = nullptr; // Null for any surface without compressed attributes.
+	uint32_t uniforms_flags = 0;
+	uint32_t uniforms_offset = 0;
+	uint32_t uniforms_layer_mask = 0;
+#endif
+
 	// Specializations constants used by all instances in the scene.
 	uint64_t base_spec_constants = p_params->spec_constant_base_flags;
 
@@ -3813,6 +3822,9 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 				if (!success) {
 					break;
 				}
+#ifdef WEB_ENABLED
+				uniforms_set = false;
+#endif
 
 				float opaque_prepass_threshold = 0.0;
 				if constexpr (p_pass_mode == PASS_MODE_DEPTH || p_pass_mode == PASS_MODE_MOTION_VECTORS) {
@@ -4060,7 +4072,27 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 			}
 
 			material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::WORLD_TRANSFORM, world_transform, shader->version, instance_variant, spec_constants);
-			{
+#ifdef WEB_ENABLED
+			const GLES3::Mesh::Surface *compressed_surface = reinterpret_cast<const GLES3::Mesh::Surface *>(surf->surface);
+			if (!(compressed_surface->format & RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES)) {
+				compressed_surface = nullptr;
+			}
+			const bool set_surface = !uniforms_set || uniforms_surface != compressed_surface;
+			const bool set_flags = !uniforms_set || uniforms_flags != inst->flags_cache;
+			const bool set_offset = !uniforms_set || uniforms_offset != uint32_t(inst->shader_uniforms_offset);
+			const bool set_layer_mask = !uniforms_set || uniforms_layer_mask != inst->layer_mask;
+			uniforms_set = true;
+			uniforms_surface = compressed_surface;
+			uniforms_flags = inst->flags_cache;
+			uniforms_offset = uint32_t(inst->shader_uniforms_offset);
+			uniforms_layer_mask = inst->layer_mask;
+#else
+			constexpr bool set_surface = true;
+			constexpr bool set_flags = true;
+			constexpr bool set_offset = true;
+			constexpr bool set_layer_mask = true;
+#endif
+			if (set_surface) {
 				GLES3::Mesh::Surface *s = reinterpret_cast<GLES3::Mesh::Surface *>(surf->surface);
 				if (s->format & RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES) {
 					material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::COMPRESSED_AABB_POSITION, s->aabb.position, shader->version, instance_variant, spec_constants);
@@ -4073,13 +4105,19 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 				}
 			}
 
-			material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::MODEL_FLAGS, inst->flags_cache, shader->version, instance_variant, spec_constants);
-			material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::INSTANCE_OFFSET, uint32_t(inst->shader_uniforms_offset), shader->version, instance_variant, spec_constants);
+			if (set_flags) {
+				material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::MODEL_FLAGS, inst->flags_cache, shader->version, instance_variant, spec_constants);
+			}
+			if (set_offset) {
+				material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::INSTANCE_OFFSET, uint32_t(inst->shader_uniforms_offset), shader->version, instance_variant, spec_constants);
+			}
 
 			if (p_pass_mode == PASS_MODE_MATERIAL) {
 				material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::UV_OFFSET, p_params->uv_offset, shader->version, instance_variant, spec_constants);
 			} else if (p_pass_mode == PASS_MODE_COLOR || p_pass_mode == PASS_MODE_COLOR_TRANSPARENT) {
-				material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::LAYER_MASK, inst->layer_mask, shader->version, instance_variant, spec_constants);
+				if (set_layer_mask) {
+					material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::LAYER_MASK, inst->layer_mask, shader->version, instance_variant, spec_constants);
+				}
 			}
 
 			// Can be index count or vertex count

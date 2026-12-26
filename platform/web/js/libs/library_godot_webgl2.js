@@ -69,6 +69,18 @@ const GodotWebGL2 = {
 		}
 	},
 
+	// Emscripten's glDrawBuffers() waits for the main thread, since its list is in the caller's memory. The list is almost
+	// always one buffer or none, which can be sent along.
+	godot_webgl2_glDrawBuffer__proxy: 'async',
+	godot_webgl2_glDrawBuffer__sig: 'vii',
+	godot_webgl2_glDrawBuffer__deps: ['$GL'],
+	godot_webgl2_glDrawBuffer: function (count, buffer) {
+		const gl = GL.currentContext;
+		if (gl) {
+			gl.GLctx['drawBuffers'](count ? [buffer] : []);
+		}
+	},
+
 	godot_webgl2_glFramebufferTextureMultiviewOVR__deps: ['emscripten_webgl_get_current_context'],
 	godot_webgl2_glFramebufferTextureMultiviewOVR__proxy: 'sync',
 	godot_webgl2_glFramebufferTextureMultiviewOVR__sig: 'viiiiii',
