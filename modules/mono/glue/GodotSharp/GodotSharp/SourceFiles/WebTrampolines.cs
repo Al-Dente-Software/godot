@@ -9,6 +9,9 @@ namespace GodotPlugins.Game
         // C# doesn't automatically generate them if delegate is of type 'delegate* unmanaged<[contains long or ulong]>'.
         // Should be updated when new function pointers with long or ulong argument type are added.
 
+        // Also needed when no other native method happens to have as many arguments, the runtime aborts without it.
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+        private delegate void seven_pointer_arguments_sig(IntPtr _0, IntPtr _1, IntPtr _2, IntPtr _3, IntPtr _4, IntPtr _5, IntPtr _6);
         [UnmanagedFunctionPointer(CallingConvention.Winapi)]
         private delegate IntPtr classdb_get_method_bind_sig(IntPtr _1, IntPtr _2, long _3);
         [UnmanagedFunctionPointer(CallingConvention.Winapi)]

@@ -268,5 +268,13 @@ namespace Godot.NativeInterop
                 throw new ArgumentNullException(paramName);
             }
         }
+
+        internal static void ThrowIfMissingMethodBind(IntPtr method)
+        {
+            if (method == IntPtr.Zero)
+            {
+                throw new PlatformNotSupportedException("This engine method is not available on this platform.");
+            }
+        }
     }
 }
