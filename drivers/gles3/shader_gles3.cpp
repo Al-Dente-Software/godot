@@ -335,7 +335,12 @@ void ShaderGLES3::_compile_specialization(Version::Specialization &spec, uint32_
 		glShaderSource(spec.vert_id, 1, &cstr, &cstr_len);
 		glCompileShader(spec.vert_id);
 
+#ifdef WEB_ENABLED
+		// Asking waits for the compiler, a round trip to the browser's GPU process. A failure shows in the link below.
+		status = GL_TRUE;
+#else
 		glGetShaderiv(spec.vert_id, GL_COMPILE_STATUS, &status);
+#endif
 		if (status == GL_FALSE) {
 			GLsizei iloglen;
 			glGetShaderiv(spec.vert_id, GL_INFO_LOG_LENGTH, &iloglen);
@@ -383,7 +388,11 @@ void ShaderGLES3::_compile_specialization(Version::Specialization &spec, uint32_
 		glShaderSource(spec.frag_id, 1, &cstr, &cstr_len);
 		glCompileShader(spec.frag_id);
 
+#ifdef WEB_ENABLED
+		status = GL_TRUE;
+#else
 		glGetShaderiv(spec.frag_id, GL_COMPILE_STATUS, &status);
+#endif
 		if (status == GL_FALSE) {
 			GLsizei iloglen;
 			glGetShaderiv(spec.frag_id, GL_INFO_LOG_LENGTH, &iloglen);
@@ -465,6 +474,14 @@ void ShaderGLES3::_compile_specialization(Version::Specialization &spec, uint32_
 		String err_string = name + ": Program linking failed:\n";
 
 		err_string += ilogmem;
+
+#ifdef WEB_ENABLED
+		for (const GLuint shader : { spec.vert_id, spec.frag_id }) {
+			char shader_log[4096] = {};
+			glGetShaderInfoLog(shader, sizeof(shader_log) - 1, nullptr, shader_log);
+			err_string += String("\n") + shader_log;
+		}
+#endif
 
 		_display_error_with_code(err_string, String());
 
@@ -722,9 +739,13 @@ void ShaderGLES3::_initialize_version(Version *p_version) {
 	p_version->variants.reserve(variant_count);
 	for (int i = 0; i < variant_count; i++) {
 		p_version->variants.push_back(AHashMap<uint64_t, Version::Specialization>());
+#ifndef WEB_ENABLED
+		// Browsers have no program cache we can fill, and compiling a scene shader can take over a second there. Most
+		// default specializations are never drawn with, so on the web each one is compiled when it's first bound.
 		Version::Specialization spec;
 		_compile_specialization(spec, i, p_version, specialization_default_mask);
 		p_version->variants[i].insert(specialization_default_mask, spec);
+#endif
 	}
 	if (use_cache) {
 		_save_to_cache(p_version);
