@@ -1630,12 +1630,18 @@ void MeshStorage::_multimesh_allocate_data(RID p_multimesh, int p_instances, RSE
 	if (multimesh->instances) {
 		uint32_t buffer_size = multimesh->instances * multimesh->stride_cache * sizeof(float);
 
+#ifdef WEB_ENABLED
+		// WebGL fills new buffers with zeros itself.
+		const uint8_t *initial_data = nullptr;
+#else
 		LocalVector<uint8_t> zeros;
 		zeros.resize_initialized(buffer_size);
+		const uint8_t *initial_data = zeros.ptr();
+#endif
 
 		glGenBuffers(1, &multimesh->buffer[0]);
 		glBindBuffer(GL_ARRAY_BUFFER, multimesh->buffer[0]);
-		GLES3::Utilities::get_singleton()->buffer_allocate_data(GL_ARRAY_BUFFER, multimesh->buffer[0], buffer_size, zeros.ptr(), GL_STATIC_DRAW, "MultiMesh buffer");
+		GLES3::Utilities::get_singleton()->buffer_allocate_data(GL_ARRAY_BUFFER, multimesh->buffer[0], buffer_size, initial_data, GL_STATIC_DRAW, "MultiMesh buffer");
 		glBindBuffer(GL_ARRAY_BUFFER, 0);
 	}
 
@@ -2053,7 +2059,16 @@ void MeshStorage::_multimesh_set_buffer(RID p_multimesh, const Vector<float> &p_
 	if (multimesh->uses_colors || multimesh->uses_custom_data) {
 		// Color and custom need to be packed so copy buffer to data_cache and pack.
 
-		_multimesh_make_local(multimesh);
+#ifdef WEB_ENABLED
+		// A page has little memory, so don't keep a copy of instances that are only ever set all at once.
+		// _multimesh_make_local() reads them back if one is needed after all.
+		const bool keep_local = multimesh->data_cache.size() > 0 || uses_motion_vectors;
+#else
+		const bool keep_local = true;
+#endif
+		if (keep_local) {
+			_multimesh_make_local(multimesh);
+		}
 
 		uint32_t old_stride = multimesh->xform_format == RSE::MULTIMESH_TRANSFORM_2D ? 8 : 12;
 		old_stride += multimesh->uses_colors ? 4 : 0;
@@ -2100,6 +2115,15 @@ void MeshStorage::_multimesh_set_buffer(RID p_multimesh, const Vector<float> &p_
 		glBufferData(GL_ARRAY_BUFFER, multimesh->data_cache.size() * sizeof(float), r, GL_STATIC_DRAW);
 		glBindBuffer(GL_ARRAY_BUFFER, 0);
 
+		if (!keep_local) {
+			if (multimesh->mesh.is_valid() && multimesh->custom_aabb == AABB()) {
+				_multimesh_re_create_aabb(multimesh, r, multimesh->instances);
+				multimesh->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
+			}
+			multimesh->data_cache = Vector<float>();
+			multimesh->buffer_set = true;
+			return;
+		}
 	} else {
 		// If we have a data cache, just update it.
 		if (multimesh->data_cache.size()) {
