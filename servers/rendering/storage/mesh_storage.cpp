@@ -59,7 +59,10 @@ void RendererMeshStorage::multimesh_allocate_data(RID p_multimesh, int p_instanc
 
 		mmi->_stride = mmi->_vf_size_xform + mmi->_vf_size_color + mmi->_vf_size_data;
 
-		int size_in_floats = p_instances * mmi->_stride;
+		// These are three more copies of every instance, so only make them for multimeshes that are interpolated.
+		// multimesh_set_physics_interpolated() fills them when that's turned on later.
+		bool needed = mmi->interpolated || mmi->on_interpolate_update_list || mmi->on_transform_update_list;
+		int size_in_floats = needed ? p_instances * mmi->_stride : 0;
 		mmi->_data_curr.resize_initialized(size_in_floats);
 		mmi->_data_prev.resize_initialized(size_in_floats);
 		mmi->_data_interpolated.resize_initialized(size_in_floats);
@@ -266,8 +269,9 @@ Vector<float> RendererMeshStorage::multimesh_get_buffer(RID p_multimesh) const {
 void RendererMeshStorage::multimesh_set_buffer_interpolated(RID p_multimesh, const Vector<float> &p_buffer, const Vector<float> &p_buffer_prev) {
 	MultiMeshInterpolator *mmi = _multimesh_get_interpolator(p_multimesh);
 	if (mmi) {
-		ERR_FAIL_COND_MSG(p_buffer.size() != mmi->_data_curr.size(), "Buffer for current frame should have " + itos(mmi->_data_curr.size()) + " elements, got " + itos(p_buffer.size()) + " instead.");
-		ERR_FAIL_COND_MSG(p_buffer_prev.size() != mmi->_data_prev.size(), "Buffer for previous frame should have " + itos(mmi->_data_prev.size()) + " elements, got " + itos(p_buffer_prev.size()) + " instead.");
+		const int size_in_floats = mmi->_num_instances * mmi->_stride;
+		ERR_FAIL_COND_MSG(p_buffer.size() != size_in_floats, "Buffer for current frame should have " + itos(size_in_floats) + " elements, got " + itos(p_buffer.size()) + " instead.");
+		ERR_FAIL_COND_MSG(p_buffer_prev.size() != size_in_floats, "Buffer for previous frame should have " + itos(size_in_floats) + " elements, got " + itos(p_buffer_prev.size()) + " instead.");
 
 		// We are assuming that mmi->interpolated is the case. (Can possibly assert this?)
 		// Even if this flag hasn't been set - just calling this function suggests interpolation is desired.
