@@ -315,8 +315,8 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 	 * @return {!Object}
 	 */
 	Config.prototype.getModuleConfig = function (loadPath, response) {
-		// Extract directory path if it exists.
-		const dirPath = loadPath.split('/').slice(0, -1).join('/');
+		// Without a directory the files are next to the page, which isn't always at the top of the site.
+		const dirPath = loadPath.includes('/') ? loadPath.split('/').slice(0, -1).join('/') : '.';
 
 		let r = response;
 		const gdext = this.gdextensionLibs;
