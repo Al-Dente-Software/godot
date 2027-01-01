@@ -122,6 +122,9 @@ def configure(env: "SConsEnvironment"):
         print_error("Godot with dlink+threads requires Emscripten 6.0.12+. Detected: {}.{}.{}".format(*cc_semver))
         sys.exit(255)
 
+    # Fixed in the Emscripten version that dlink+threads needs anyway, and side modules can't override it.
+    env["cc_version_proxying_bug"] = cc_semver < (6, 0, 12)
+
     env.Append(LIBEMITTER=[library_emitter])
 
     env["EXPORTED_FUNCTIONS"] = []
@@ -278,7 +281,7 @@ def configure(env: "SConsEnvironment"):
         env.Append(LINKFLAGS=["-Wl,-u,_emscripten_run_callback_on_thread"])
 
     if env["dlink_enabled"]:
-        if env["proxy_to_pthread"]:
+        if env["proxy_to_pthread"] and not env["module_mono_enabled"]:
             print_warning("GDExtension support requires proxy_to_pthread=no, disabling proxy to pthread.")
             env["proxy_to_pthread"] = False
         if env["library_type"] == "static_library":
@@ -323,9 +326,9 @@ def configure(env: "SConsEnvironment"):
     env.Append(CCFLAGS=["-sSUPPORT_LONGJMP='wasm'"])
     env.Append(LINKFLAGS=["-sSUPPORT_LONGJMP='wasm'"])
 
-    # The .NET SDK does the final link of the static library, with the standard exception handling instructions.
+    # The .NET SDK does the final link of the library, with the standard exception handling instructions.
     # Emscripten defaults to the legacy ones (also for long jumps), and a module that mixes them does not load.
-    if env["library_type"] == "static_library":
+    if env["library_type"] != "executable":
         env.Append(CCFLAGS=["-sWASM_LEGACY_EXCEPTIONS=0"])
         env.Append(LINKFLAGS=["-sWASM_LEGACY_EXCEPTIONS=0"])
 

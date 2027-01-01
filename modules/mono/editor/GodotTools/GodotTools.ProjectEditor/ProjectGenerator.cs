@@ -31,8 +31,8 @@ namespace GodotTools.ProjectEditor
             net10.Condition = " '$(GodotTargetPlatform)' == 'android' ";
 
             // Minimum possible version for web export.
-            var net9Web = mainGroup.AddProperty("TargetFramework", "net9.0");
-            net9Web.Condition = " '$(GodotTargetPlatform)' == 'web' ";
+            var net11Web = mainGroup.AddProperty("TargetFramework", "net11.0");
+            net11Web.Condition = " '$(GodotTargetPlatform)' == 'web' ";
 
             mainGroup.AddProperty("EnableDynamicLoading", "true");
 

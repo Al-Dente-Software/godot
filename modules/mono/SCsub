@@ -8,7 +8,7 @@ Import("env_modules")
 
 if env["platform"] == "web":
     if env["library_type"] == "shared_library":
-        # Shared library doesn't work right now.
+        # Godot is a side module, which the .NET SDK links its main module against.
         env["EXPORTED_FUNCTIONS_SHARED"] += ["_set_load_from_executable_fn"]
 
     env.AddJSLibraries(["web/setjmp_stub.js"])

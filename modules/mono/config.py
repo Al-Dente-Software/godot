@@ -23,10 +23,6 @@ def configure(env):
             print_error(".NET needs to be an entry point on web.")
             sys.exit(255)
 
-        if env["library_type"] == "shared_library":
-            print_error("Can't build .NET with MAIN_MODULE, which would have made it possible to load shared library.")
-            sys.exit(255)
-
         if env["threads"] and not env["proxy_to_pthread"]:
             print_error(
                 '.NET runtime moves to worker thread when multi-threading is enabled, because of this godot needs to be compiled with "proxy_to_pthread" support.'

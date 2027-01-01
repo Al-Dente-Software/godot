@@ -312,7 +312,11 @@ namespace GodotTools.Build
                 buildInfo.CustomProperties.Add("GodotFloat64=true");
 
             if (customProperties != null)
-                buildInfo.CustomProperties.AddRange(customProperties);
+            {
+                // AddRange() would add the whole array as a single item.
+                foreach (var customProperty in customProperties)
+                    buildInfo.CustomProperties.Add(customProperty);
+            }
 
             return buildInfo;
         }
