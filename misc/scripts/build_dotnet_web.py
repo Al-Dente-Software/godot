@@ -65,7 +65,7 @@ def dotnet_env(toolchain):
     dotnet = toolchain / "dotnet11"
     return {
         **os.environ,
-        # Windows' own tar has to come before any other, the workload installer uses it.
+        # Windows' own tar has to come before any other, both .NET installers use it.
         "PATH": os.pathsep.join([str(dotnet), rf"{system}\System32", os.environ["PATH"]]),
         "DOTNET_ROOT": str(dotnet),
         "DOTNET_CLI_HOME": str(toolchain / "dotnet-home"),
@@ -103,7 +103,8 @@ def install_toolchain(toolchain):
         script = toolchain / "dotnet-install.ps1"
         run("curl", "-sSL", "https://dot.net/v1/dotnet-install.ps1", "-o", script)
         run("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script,
-            "-Version", DOTNET_SDK, "-InstallDir", dotnet, "-NoPath")  # fmt: skip
+            "-Version", DOTNET_SDK, "-InstallDir", dotnet, "-NoPath",
+            env=dotnet_env(toolchain))  # fmt: skip
     # wasm-experimental has the multithreaded runtime.
     run(dotnet / "dotnet.exe", "workload", "install", "wasm-tools", "wasm-experimental",
         env=dotnet_env(toolchain), cwd=dotnet)  # fmt: skip
@@ -141,6 +142,8 @@ def build_runtime(toolchain, runtime):
     # npm's global folder has to exist.
     env["APPDATA"] = str(toolchain / "runtime-appdata")
     (toolchain / "runtime-appdata" / "npm").mkdir(parents=True, exist_ok=True)
+    # Emscripten prints a message on its first use, which the build would take for its version.
+    run("cmd", "/c", "emsdk_env.cmd", "&&", "emcc", "--version", env=env, cwd=toolchain / "emsdk-dotnet")
     run("cmd", "/c", runtime / "build.cmd", "-os", "browser", "-c", "Release",
         "-subset", "mono.runtime+mono.corelib+libs.native+libs.sfx+mono.wasmruntime",
         "/p:WasmEnableThreads=true", "/p:RuntimeFlavor=Mono", "/p:MonoEnableAssertMessages=false",
@@ -166,6 +169,14 @@ def build_runtime(toolchain, runtime):
             shutil.copyfile(source, file)
             replaced += 1
     print(f"Replaced {replaced} files in {pack}")
+
+    # The ahead-of-time compiler, its output has to suit the newer Emscripten too.
+    compiler = Path("mono-aot-cross.exe")
+    packs = toolchain / "dotnet11" / "packs"
+    shutil.copyfile(
+        built / "mono" / "browser.wasm.Release" / "cross" / "browser-wasm" / compiler,
+        packs / "Microsoft.NETCore.App.Runtime.AOT.win-x64.Cross.browser-wasm" / DOTNET_RUNTIME / "tools" / compiler,
+    )
 
 
 def build_template(toolchain, target, jobs):
