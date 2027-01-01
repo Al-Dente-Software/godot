@@ -230,7 +230,7 @@ const GodotDisplayCursor = {
 mergeInto(LibraryManager.library, GodotDisplayCursor);
 
 const GodotDisplayScreen = {
-	$GodotDisplayScreen__deps: ['$GodotConfig', '$GodotOS', '$GL', 'emscripten_webgl_get_current_context'],
+	$GodotDisplayScreen__deps: ['$GodotConfig', '$GodotOS', '$GL'],
 	$GodotDisplayScreen: {
 		desired_size: [0, 0],
 		hidpi: true,
@@ -290,8 +290,8 @@ const GodotDisplayScreen = {
 			return 0;
 		},
 		_updateGL: function () {
-			const gl_context_handle = _emscripten_webgl_get_current_context();
-			const gl = GL.getContext(gl_context_handle);
+			// The main thread's context, also when it's proxied from another thread (see library_godot_webgl2.js).
+			const gl = GL.currentContext;
 			if (gl) {
 				GL.resizeOffscreenFramebuffer(gl);
 			}

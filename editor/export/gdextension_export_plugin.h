@@ -140,7 +140,10 @@ void GDExtensionExportPlugin::_export_file(const String &p_path, const String &p
 		}
 		if (!library_path.is_empty()) {
 			libs_added.insert(library_path);
-			add_shared_object(library_path, tags);
+			// Static libraries on the web are linked into the main module by the .NET export plugin.
+			if (!p_features.has("web_static_extensions") || !library_path.ends_with(".a")) {
+				add_shared_object(library_path, tags);
+			}
 
 			if (p_features.has("apple_embedded") && (library_path.ends_with(".a") || library_path.ends_with(".xcframework"))) {
 				String additional_code = "extern void register_dynamic_symbol(char *name, void *address);\n"

@@ -3471,6 +3471,8 @@ Error BindingsGenerator::_generate_cs_native_calls(const InternalCall &p_icall, 
 	if (!p_icall.is_static) {
 		r_output << INDENT2 "ExceptionUtils.ThrowIfNullPtr(" CS_PARAM_INSTANCE ");\n";
 	}
+	// See GodotObject.ClassDB_get_method_with_compatibility.
+	r_output << INDENT2 "ExceptionUtils.ThrowIfMissingMethodBind(" CS_PARAM_METHODBIND ");\n";
 
 	if (!ret_void && (!p_icall.is_vararg || return_type->cname != name_cache.type_Variant)) {
 		String ptrcall_return_type;

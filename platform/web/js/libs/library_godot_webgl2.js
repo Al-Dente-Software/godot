@@ -30,18 +30,54 @@
 
 const GodotWebGL2 = {
 	$GodotWebGL2__deps: ['$GL', '$GodotRuntime'],
+	// With the context on another thread, Emscripten copies every frame to the canvas, and asks for the scissor test's
+	// state with getParameter() to do it. Browsers answer that from the GPU process, once it has caught up with everything
+	// sent before. They keep track of what's enabled themselves, so isEnabled() doesn't wait.
+	$GodotWebGL2__postset: [
+		'if (GL.blitOffscreenFramebuffer) {',
+		'	const blit = GL.blitOffscreenFramebuffer;',
+		'	GL.blitOffscreenFramebuffer = (context) => {',
+		'		const gl = context.GLctx;',
+		'		if (!context.defaultFbo || context.defaultFboForbidBlitFramebuffer) {',
+		'			blit(context);',
+		'			return;',
+		'		}',
+		'		const scissor = gl.isEnabled(gl.SCISSOR_TEST);',
+		'		if (scissor) gl.disable(gl.SCISSOR_TEST);',
+		'		const fbo = gl.getParameter(gl.FRAMEBUFFER_BINDING);',
+		'		gl.bindFramebuffer(gl.READ_FRAMEBUFFER, context.defaultFbo);',
+		'		gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);',
+		'		gl.blitFramebuffer(0, 0, gl.canvas.width, gl.canvas.height, 0, 0, gl.canvas.width, gl.canvas.height, gl.COLOR_BUFFER_BIT, gl.NEAREST);',
+		'		gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);',
+		'		if (scissor) gl.enable(gl.SCISSOR_TEST);',
+		'	};',
+		'}',
+	].join('\n'),
 	$GodotWebGL2: {},
 
 	// This is implemented as "glGetBufferSubData" in new emscripten versions.
 	// Since we have to support older (pre 2.0.17) emscripten versions, we add this wrapper function instead.
 	godot_webgl2_glGetBufferSubData__proxy: 'sync',
 	godot_webgl2_glGetBufferSubData__sig: 'vippp',
-	godot_webgl2_glGetBufferSubData__deps: ['$GL', 'emscripten_webgl_get_current_context'],
+	godot_webgl2_glGetBufferSubData__deps: ['$GL'],
 	godot_webgl2_glGetBufferSubData: function (target, offset, size, data) {
-		const gl_context_handle = _emscripten_webgl_get_current_context();
-		const gl = GL.getContext(gl_context_handle);
+		// Not emscripten_webgl_get_current_context(): that's the calling thread's own, and with a context proxied from
+		// another thread (PROXY_TO_PTHREAD) the main thread running this has none, so nothing would be read.
+		const gl = GL.currentContext;
 		if (gl) {
 			gl.GLctx['getBufferSubData'](target, offset, HEAPU8, data, size);
+		}
+	},
+
+	// Emscripten's glDrawBuffers() waits for the main thread, since its list is in the caller's memory. The list is almost
+	// always one buffer or none, which can be sent along.
+	godot_webgl2_glDrawBuffer__proxy: 'async',
+	godot_webgl2_glDrawBuffer__sig: 'vii',
+	godot_webgl2_glDrawBuffer__deps: ['$GL'],
+	godot_webgl2_glDrawBuffer: function (count, buffer) {
+		const gl = GL.currentContext;
+		if (gl) {
+			gl.GLctx['drawBuffers'](count ? [buffer] : []);
 		}
 	},
 

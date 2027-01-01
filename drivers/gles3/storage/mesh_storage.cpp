@@ -1630,12 +1630,18 @@ void MeshStorage::_multimesh_allocate_data(RID p_multimesh, int p_instances, RSE
 	if (multimesh->instances) {
 		uint32_t buffer_size = multimesh->instances * multimesh->stride_cache * sizeof(float);
 
+#ifdef WEB_ENABLED
+		// WebGL fills new buffers with zeros itself.
+		const uint8_t *initial_data = nullptr;
+#else
 		LocalVector<uint8_t> zeros;
 		zeros.resize_initialized(buffer_size);
+		const uint8_t *initial_data = zeros.ptr();
+#endif
 
 		glGenBuffers(1, &multimesh->buffer[0]);
 		glBindBuffer(GL_ARRAY_BUFFER, multimesh->buffer[0]);
-		GLES3::Utilities::get_singleton()->buffer_allocate_data(GL_ARRAY_BUFFER, multimesh->buffer[0], buffer_size, zeros.ptr(), GL_STATIC_DRAW, "MultiMesh buffer");
+		GLES3::Utilities::get_singleton()->buffer_allocate_data(GL_ARRAY_BUFFER, multimesh->buffer[0], buffer_size, initial_data, GL_STATIC_DRAW, "MultiMesh buffer");
 		glBindBuffer(GL_ARRAY_BUFFER, 0);
 	}
 
@@ -1881,6 +1887,18 @@ void MeshStorage::_multimesh_instance_set_color(RID p_multimesh, int p_index, co
 	_multimesh_mark_dirty(multimesh, p_index, false);
 }
 
+// Both color and custom data have space if either is used, and the shader reads both.
+static void _multimesh_instance_set_unused_defaults(const MultiMesh *p_multimesh, float *p_instance) {
+	if (!p_multimesh->uses_colors) {
+		const uint16_t one = Math::make_half_float(1.0f);
+		const uint16_t val[4] = { one, one, one, one };
+		memcpy(p_instance + p_multimesh->color_offset_cache, val, 2 * 4);
+	}
+	if (!p_multimesh->uses_custom_data) {
+		memset(p_instance + p_multimesh->custom_data_offset_cache, 0, 2 * 4);
+	}
+}
+
 void MeshStorage::_multimesh_instance_set_custom_data(RID p_multimesh, int p_index, const Color &p_color) {
 	MultiMesh *multimesh = multimesh_owner.get_or_null(p_multimesh);
 	ERR_FAIL_NULL(multimesh);
@@ -1895,6 +1913,7 @@ void MeshStorage::_multimesh_instance_set_custom_data(RID p_multimesh, int p_ind
 		float *dataptr = w + p_index * multimesh->stride_cache + multimesh->custom_data_offset_cache;
 		uint16_t val[4] = { Math::make_half_float(p_color.r), Math::make_half_float(p_color.g), Math::make_half_float(p_color.b), Math::make_half_float(p_color.a) };
 		memcpy(dataptr, val, 2 * 4);
+		_multimesh_instance_set_unused_defaults(multimesh, w + p_index * multimesh->stride_cache);
 	}
 
 	_multimesh_mark_dirty(multimesh, p_index, false);
@@ -2047,7 +2066,16 @@ void MeshStorage::_multimesh_set_buffer(RID p_multimesh, const Vector<float> &p_
 	if (multimesh->uses_colors || multimesh->uses_custom_data) {
 		// Color and custom need to be packed so copy buffer to data_cache and pack.
 
-		_multimesh_make_local(multimesh);
+#ifdef WEB_ENABLED
+		// A page has little memory, so don't keep a copy of instances that are only ever set all at once.
+		// _multimesh_make_local() reads them back if one is needed after all.
+		const bool keep_local = multimesh->data_cache.size() > 0 || uses_motion_vectors;
+#else
+		const bool keep_local = true;
+#endif
+		if (keep_local) {
+			_multimesh_make_local(multimesh);
+		}
 
 		uint32_t old_stride = multimesh->xform_format == RSE::MULTIMESH_TRANSFORM_2D ? 8 : 12;
 		old_stride += multimesh->uses_colors ? 4 : 0;
@@ -2085,12 +2113,7 @@ void MeshStorage::_multimesh_set_buffer(RID p_multimesh, const Vector<float> &p_
 				uint16_t val[4] = { Math::make_half_float(dataptr[0]), Math::make_half_float(dataptr[1]), Math::make_half_float(dataptr[2]), Math::make_half_float(dataptr[3]) };
 				memcpy(newptr, val, 2 * 4);
 			}
-			if (!multimesh->uses_colors) {
-				float *newptr = w + i * multimesh->stride_cache + multimesh->color_offset_cache;
-				uint16_t one = Math::make_half_float(1.0f);
-				uint16_t val[4] = { one, one, one, one };
-				memcpy(newptr, val, 2 * 4);
-			}
+			_multimesh_instance_set_unused_defaults(multimesh, w + i * multimesh->stride_cache);
 		}
 
 		multimesh->data_cache.resize(multimesh->instances * (int)multimesh->stride_cache);
@@ -2099,6 +2122,15 @@ void MeshStorage::_multimesh_set_buffer(RID p_multimesh, const Vector<float> &p_
 		glBufferData(GL_ARRAY_BUFFER, multimesh->data_cache.size() * sizeof(float), r, GL_STATIC_DRAW);
 		glBindBuffer(GL_ARRAY_BUFFER, 0);
 
+		if (!keep_local) {
+			if (multimesh->mesh.is_valid() && multimesh->custom_aabb == AABB()) {
+				_multimesh_re_create_aabb(multimesh, r, multimesh->instances);
+				multimesh->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
+			}
+			multimesh->data_cache = Vector<float>();
+			multimesh->buffer_set = true;
+			return;
+		}
 	} else {
 		// If we have a data cache, just update it.
 		if (multimesh->data_cache.size()) {

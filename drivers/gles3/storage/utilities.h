@@ -98,9 +98,17 @@ public:
 		buffer_allocs_cache[p_id] = resource_allocation;
 	}
 
-	_FORCE_INLINE_ void buffer_free_data(GLuint p_id) {
+	_FORCE_INLINE_ uint32_t buffer_get_allocated_size(GLuint p_id) const {
+		const ResourceAllocation *allocation = buffer_allocs_cache.getptr(p_id);
+		return allocation ? allocation->size : 0;
+	}
+
+	// With `p_delete` off, the buffer itself is kept for the caller to allocate again.
+	_FORCE_INLINE_ void buffer_free_data(GLuint p_id, bool p_delete = true) {
 		ERR_FAIL_COND(!buffer_allocs_cache.has(p_id));
-		glDeleteBuffers(1, &p_id);
+		if (p_delete) {
+			glDeleteBuffers(1, &p_id);
+		}
 		buffer_mem_cache -= buffer_allocs_cache[p_id].size;
 		buffer_allocs_cache.erase(p_id);
 	}

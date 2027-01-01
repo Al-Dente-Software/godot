@@ -309,7 +309,10 @@ namespace Godot
             var methodSelf = (godot_string_name)method.NativeValue;
             IntPtr methodBind = NativeFuncs.godotsharp_method_bind_get_method_with_compatibility(typeSelf, methodSelf, hash);
 
-            if (methodBind == IntPtr.Zero)
+            // The API is generated from the editor, and web builds leave some of it out (such as everything that uses
+            // RenderingDevice). All of a class's methods are looked up together, so throwing here would make the
+            // whole class unusable. Calling a method that is missing throws instead.
+            if (methodBind == IntPtr.Zero && !OperatingSystem.IsBrowser())
                 throw new NativeMethodBindNotFoundException(type + "." + method);
 
             return methodBind;

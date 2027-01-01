@@ -115,16 +115,26 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, Item *p_
 	// Clear out any state that may have been left from the 3D pass.
 	reset_canvas();
 
+#ifdef WEB_ENABLED
+	// Asking for a fence's status waits for the browser's main thread every time, so go by the buffer's age instead. WebGL
+	// waits for the GPU itself if it's still reading a buffer that's written to, so a wrong guess only costs time.
+	{
+		const uint64_t frame = RSG::rasterizer->get_frame_number();
+		DataBuffer &buffer = state.canvas_instance_data_buffers[state.current_data_buffer_index];
+		if (buffer.last_frame_used != 0 && buffer.last_frame_used + 2 >= frame) {
+			_allocate_instance_data_buffer();
+		} else {
+			buffer.last_frame_used = frame;
+		}
+	}
+#else
 	if (state.canvas_instance_data_buffers[state.current_data_buffer_index].fence != GLsync()) {
 		GLint syncStatus;
 		glGetSynciv(state.canvas_instance_data_buffers[state.current_data_buffer_index].fence, GL_SYNC_STATUS, 1, nullptr, &syncStatus);
 		if (syncStatus == GL_UNSIGNALED) {
 			// If older than 2 frames, wait for sync OpenGL can have up to 3 frames in flight, any more and we need to sync anyway.
 			if (state.canvas_instance_data_buffers[state.current_data_buffer_index].last_frame_used < RSG::rasterizer->get_frame_number() - 2) {
-#ifndef WEB_ENABLED
-				// On web, we do nothing as the glSubBufferData will force a sync anyway and WebGL does not like waiting.
 				glClientWaitSync(state.canvas_instance_data_buffers[state.current_data_buffer_index].fence, 0, 100000000); // wait for up to 100ms
-#endif
 				state.canvas_instance_data_buffers[state.current_data_buffer_index].last_frame_used = RSG::rasterizer->get_frame_number();
 				glDeleteSync(state.canvas_instance_data_buffers[state.current_data_buffer_index].fence);
 				state.canvas_instance_data_buffers[state.current_data_buffer_index].fence = GLsync();
@@ -140,6 +150,7 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, Item *p_
 			state.canvas_instance_data_buffers[state.current_data_buffer_index].fence = GLsync();
 		}
 	}
+#endif
 
 	//setup directional lights if exist
 
@@ -565,7 +576,9 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, Item *p_
 		RenderingServerDefault::redraw_request();
 	}
 
+#ifndef WEB_ENABLED
 	state.canvas_instance_data_buffers[state.current_data_buffer_index].fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+#endif
 
 	// Clear out state used in 2D pass
 	reset_canvas();
@@ -2421,6 +2434,61 @@ void RasterizerCanvasGLES3::reset_canvas() {
 void RasterizerCanvasGLES3::draw_lens_distortion_rect(const Rect2 &p_rect, float p_k1, float p_k2, const Vector2 &p_eye_center, float p_oversample) {
 }
 
+GLuint RasterizerCanvasGLES3::_polygon_create_vertex_array() {
+#ifdef WEB_ENABLED
+	LocalVector<GLuint> &spare = polygon_buffers.spare_vertex_arrays;
+	if (spare.is_empty()) {
+		spare.resize(SPARE_POLYGON_BATCH);
+		glGenVertexArrays(spare.size(), spare.ptr());
+	}
+	GLuint vertex_array = spare[spare.size() - 1];
+	spare.resize(spare.size() - 1);
+#else
+	GLuint vertex_array = 0;
+	glGenVertexArrays(1, &vertex_array);
+#endif
+	return vertex_array;
+}
+
+GLuint RasterizerCanvasGLES3::_polygon_create_buffer(bool p_index) {
+#ifdef WEB_ENABLED
+	LocalVector<GLuint> &spare = p_index ? polygon_buffers.spare_index_buffers : polygon_buffers.spare_vertex_buffers;
+	if (spare.is_empty()) {
+		spare.resize(SPARE_POLYGON_BATCH);
+		glGenBuffers(spare.size(), spare.ptr());
+	}
+	GLuint buffer = spare[spare.size() - 1];
+	spare.resize(spare.size() - 1);
+#else
+	GLuint buffer = 0;
+	glGenBuffers(1, &buffer);
+#endif
+	return buffer;
+}
+
+void RasterizerCanvasGLES3::_polygon_free_vertex_array(GLuint p_vertex_array) {
+#ifdef WEB_ENABLED
+	if (polygon_buffers.spare_vertex_arrays.size() < MAX_SPARE_POLYGONS) {
+		polygon_buffers.spare_vertex_arrays.push_back(p_vertex_array);
+		return;
+	}
+#endif
+	glDeleteVertexArrays(1, &p_vertex_array);
+}
+
+void RasterizerCanvasGLES3::_polygon_free_buffer(GLuint p_buffer, bool p_index) {
+	GLES3::Utilities *utilities = GLES3::Utilities::get_singleton();
+#ifdef WEB_ENABLED
+	LocalVector<GLuint> &spare = p_index ? polygon_buffers.spare_index_buffers : polygon_buffers.spare_vertex_buffers;
+	if (spare.size() < MAX_SPARE_POLYGONS && utilities->buffer_get_allocated_size(p_buffer) <= MAX_SPARE_POLYGON_SIZE) {
+		utilities->buffer_free_data(p_buffer, false);
+		spare.push_back(p_buffer);
+		return;
+	}
+#endif
+	utilities->buffer_free_data(p_buffer);
+}
+
 RendererCanvasRender::PolygonID RasterizerCanvasGLES3::request_polygon(const Vector<int> &p_indices, const Vector<Point2> &p_points, const Vector<Color> &p_colors, const Vector<Point2> &p_uvs, const Vector<int> &p_bones, const Vector<float> &p_weights, int p_count) {
 	// We interleave the vertex data into one big VBO to improve cache coherence
 	uint32_t vertex_count = p_points.size();
@@ -2436,8 +2504,8 @@ RendererCanvasRender::PolygonID RasterizerCanvasGLES3::request_polygon(const Vec
 	}
 
 	PolygonBuffers pb;
-	glGenBuffers(1, &pb.vertex_buffer);
-	glGenVertexArrays(1, &pb.vertex_array);
+	pb.vertex_buffer = _polygon_create_buffer(false);
+	pb.vertex_array = _polygon_create_vertex_array();
 	glBindVertexArray(pb.vertex_array);
 	pb.count = vertex_count;
 	pb.index_buffer = 0;
@@ -2554,7 +2622,7 @@ RendererCanvasRender::PolygonID RasterizerCanvasGLES3::request_polygon(const Vec
 			uint8_t *w = index_buffer.ptrw();
 			memcpy(w, p_indices.ptr(), sizeof(int32_t) * p_count);
 		}
-		glGenBuffers(1, &pb.index_buffer);
+		pb.index_buffer = _polygon_create_buffer(true);
 		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, pb.index_buffer);
 		GLES3::Utilities::get_singleton()->buffer_allocate_data(GL_ELEMENT_ARRAY_BUFFER, pb.index_buffer, p_count * 4, index_buffer.ptr(), GL_STATIC_DRAW, "Polygon 2D index buffer");
 		pb.count = p_count;
@@ -2578,11 +2646,11 @@ void RasterizerCanvasGLES3::free_polygon(PolygonID p_polygon) {
 	PolygonBuffers &pb = *pb_ptr;
 
 	if (pb.index_buffer != 0) {
-		GLES3::Utilities::get_singleton()->buffer_free_data(pb.index_buffer);
+		_polygon_free_buffer(pb.index_buffer, true);
 	}
 
-	glDeleteVertexArrays(1, &pb.vertex_array);
-	GLES3::Utilities::get_singleton()->buffer_free_data(pb.vertex_buffer);
+	_polygon_free_vertex_array(pb.vertex_array);
+	_polygon_free_buffer(pb.vertex_buffer, false);
 
 	polygon_buffers.polygons.erase(p_polygon);
 }
@@ -2803,7 +2871,9 @@ RasterizerCanvasGLES3::RasterizerCanvasGLES3() {
 		db.light_ubo = new_buffers[1];
 		db.state_ubo = new_buffers[2];
 		db.last_frame_used = 0;
+#ifndef WEB_ENABLED
 		db.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+#endif
 		state.canvas_instance_data_buffers[i] = db;
 	}
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
