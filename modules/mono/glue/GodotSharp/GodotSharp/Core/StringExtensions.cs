@@ -1193,6 +1193,16 @@ namespace Godot
         /// <returns>The MD5 hash of the string.</returns>
         public static byte[] Md5Buffer(this string instance)
         {
+            if (OperatingSystem.IsBrowser())
+            {
+                // .NET doesn't support MD5 in browsers.
+                using var context = new HashingContext();
+                context.Start(HashingContext.HashType.Md5);
+                if (instance.Length > 0)
+                    context.Update(Encoding.UTF8.GetBytes(instance));
+                return context.Finish();
+            }
+
 #pragma warning disable CA5351 // Do Not Use Broken Cryptographic Algorithms
             return MD5.HashData(Encoding.UTF8.GetBytes(instance));
 #pragma warning restore CA5351

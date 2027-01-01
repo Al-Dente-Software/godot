@@ -48,8 +48,6 @@
     <GodotEmccExtraLDFlag Include="-sOFFSCREEN_FRAMEBUFFER=1" />
     <GodotEmccExtraLDFlag Include="-sMALLOC=mimalloc" />
     <GodotEmccExtraLDFlag Include="-sGL_ENABLE_GET_PROC_ADDRESS=0" />
-    <GodotEmccExtraLDFlag Include="-sWASM_BIGINT" />
-    <GodotEmccExtraLDFlag Include="-sMEMORY64=0" />
     <GodotEmccExtraLDFlag Include="-sENVIRONMENT=web,worker" />
     <GodotEmccExtraLDFlag Include="-sALLOW_MEMORY_GROWTH=1" />
     <GodotEmccExtraLDFlag Include="-sINVOKE_RUN=0" />

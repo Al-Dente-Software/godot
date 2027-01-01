@@ -12,7 +12,9 @@ if env["platform"] == "web":
         env["EXPORTED_FUNCTIONS_SHARED"] += ["_set_load_from_executable_fn"]
 
     env.AddJSLibraries(["web/setjmp_stub.js"])
-    env.AddJSPre(["web/callMain_stub.js"])
+    if env["library_type"] == "static_library":
+        # Emscripten generates callMain() for main modules, as a side module could have the main().
+        env.AddJSPre(["web/callMain_stub.js"])
     env["CUSTOM_GODOT_JS"] = env.File("web/mono_bridge.js")
 
 env_mono = env_modules.Clone()
