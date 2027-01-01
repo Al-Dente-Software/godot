@@ -37,6 +37,8 @@
 #include "editor/export/editor_export_platform.h"
 #include "main/splash.gen.h"
 
+#include "modules/modules_enabled.gen.h" // IWYU pragma: keep. For mono.
+
 class ImageTexture;
 
 class EditorExportPlatformWeb : public EditorExportPlatform {
@@ -58,9 +60,11 @@ class EditorExportPlatformWeb : public EditorExportPlatform {
 
 	String _get_template_name(bool p_extension, bool p_thread_support, bool p_debug) const {
 		String name = "web";
+#ifndef MODULE_MONO_ENABLED
 		if (p_extension) {
 			name += "_dlink";
 		}
+#endif
 		if (!p_thread_support) {
 			name += "_nothreads";
 		}
@@ -107,6 +111,8 @@ class EditorExportPlatformWeb : public EditorExportPlatform {
 	};
 
 	Error _extract_template(const String &p_template, const String &p_dir, const String &p_name, bool pwa, TemplateExtractionMode p_mode = TEMPLATE_EXTRACT_ALL);
+	bool _has_extensions_support(const Ref<EditorExportPreset> &p_preset) const;
+	void _remove_libgodot(const String &p_dir);
 	void _replace_strings(const HashMap<String, String> &p_replaces, Vector<uint8_t> &r_template);
 	void _fix_html(Vector<uint8_t> &p_html, const Ref<EditorExportPreset> &p_preset, const String &p_name, bool p_debug, BitField<EditorExportPlatform::DebugFlags> p_flags, const Vector<SharedObject> p_shared_objects, const Dictionary &p_file_sizes);
 	Error _add_manifest_icon(const Ref<EditorExportPreset> &p_preset, const String &p_path, const String &p_icon, int p_size, Array &r_arr);

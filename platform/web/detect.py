@@ -118,12 +118,13 @@ def configure(env: "SConsEnvironment"):
     if cc_semver < (6, 0, 1):
         print_error("Godot requires Emscripten 6.0.1+. Detected: {}.{}.{}".format(*cc_semver))
         sys.exit(255)
-    if env["dlink_enabled"] and env["threads"] and cc_semver < (6, 0, 12):
+    if env["library_type"] == "static_library":
+        print_warning("Web builds only support LibGodot as a side module, switching to library_type=shared_library.")
+        env["library_type"] = "shared_library"
+    is_side_module = env["dlink_enabled"] or env["library_type"] == "shared_library"
+    if is_side_module and env["threads"] and cc_semver < (6, 0, 12):
         print_error("Godot with dlink+threads requires Emscripten 6.0.12+. Detected: {}.{}.{}".format(*cc_semver))
         sys.exit(255)
-
-    # Fixed in the Emscripten version that dlink+threads needs anyway, and side modules can't override it.
-    env["cc_version_proxying_bug"] = cc_semver < (6, 0, 12)
 
     env.Append(LIBEMITTER=[library_emitter])
 
@@ -284,16 +285,10 @@ def configure(env: "SConsEnvironment"):
         if env["proxy_to_pthread"] and not env["module_mono_enabled"]:
             print_warning("GDExtension support requires proxy_to_pthread=no, disabling proxy to pthread.")
             env["proxy_to_pthread"] = False
-        if env["library_type"] == "static_library":
-            print_warning(
-                "GDExtension support compiles Godot code as a side library, switching to library_type=shared_library for ease of access."
-            )
-            env["library_type"] = "shared_library"
-
-        env.Append(CPPDEFINES=["WEB_DLINK_ENABLED"])
         env.extra_suffix = ".dlink" + env.extra_suffix
 
-    if env["dlink_enabled"] or env["library_type"] == "shared_library":
+    if is_side_module:
+        env.Append(CPPDEFINES=["WEB_DLINK_ENABLED"])
         env.Append(CCFLAGS=["-sSIDE_MODULE=2"])
         env.Append(LINKFLAGS=["-sSIDE_MODULE=2"])
         env.Append(CCFLAGS=["-fvisibility=hidden"])

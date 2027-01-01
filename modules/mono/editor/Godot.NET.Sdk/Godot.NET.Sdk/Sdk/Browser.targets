@@ -4,10 +4,8 @@
 
     <_BaseLibGodotPath>$(BaseLibGodotPath)</_BaseLibGodotPath>
     <_BaseLibGodotPath Condition=" '$(CustomLibGodotPath)' != '' ">$(CustomLibGodotPath)</_BaseLibGodotPath>
-    <!-- Godot is either a static library, or a side module that .NET's main module loads on startup. -->
-    <_GodotSideModule Condition="Exists('$(_BaseLibGodotPath)\libgodot.wasm')">true</_GodotSideModule>
     <!-- Code in the main module that takes the address of a side module's function has to be relocatable. -->
-    <EmccExtraCFlags Condition=" '$(_GodotSideModule)' == 'true' ">$(EmccExtraCFlags) -fPIC</EmccExtraCFlags>
+    <EmccExtraCFlags>$(EmccExtraCFlags) -fPIC</EmccExtraCFlags>
   </PropertyGroup>
 
   <ItemGroup>
@@ -22,19 +20,18 @@
     <_MonoComponent Include="marshal-ilgen" Condition=" '$(GodotDisableRuntimeMarshalling)' != 'true' " />
 
     <EmccExportedFunction Include="_malloc;_free" />
-    <EmccExportedRuntimeMethod Include="callMain;cwrap;HEAP8;HEAPU8;HEAP16;HEAPU16;HEAP32;HEAPU32;HEAP64;HEAPU64;HEAPF32;HEAPF64" />
+    <EmccExportedRuntimeMethod Include="callMain;cwrap;loadDynamicLibrary;HEAP8;HEAPU8;HEAP16;HEAPU16;HEAP32;HEAPU32;HEAP64;HEAPU64;HEAPF32;HEAPF64" />
 
     <DirectPInvoke Include="libgodot" />
-    <NativeLibrary Include="$(_BaseLibGodotPath)\libgodot.a" Condition=" '$(_GodotSideModule)' != 'true' " />
-    <!-- Exports what the side module needs from the main module, and makes the main module load it. -->
-    <NativeLibrary Include="$(_BaseLibGodotPath)\libgodot.wasm" Condition=" '$(_GodotSideModule)' == 'true' " />
-    <GodotEmccExtraLDFlag Include="-sMAIN_MODULE=2" Condition=" '$(_GodotSideModule)' == 'true' " />
+    <!--
+    Godot and the GDExtensions are side modules. Linking against them doesn't include their code: it exports what they
+    need from .NET's main module, and makes the main module load them on startup.
+    -->
+    <NativeLibrary Include="$(_BaseLibGodotPath)\libgodot.wasm" />
+    <NativeLibrary Include="$(_BaseLibGodotPath)\extensions\*.wasm" />
+    <GodotEmccExtraLDFlag Include="-sMAIN_MODULE=2" />
     <!-- Emscripten 6.0.6 and newer leave out the C++ libraries by default. -->
     <GodotEmccExtraLDFlag Include="-sDEFAULT_TO_CXX=1" />
-
-    <!-- GDExtensions built as static libraries, and the code that registers them. -->
-    <NativeFileReference Include="$(_BaseLibGodotPath)\static_extensions\*.a" />
-    <NativeFileReference Include="$(_BaseLibGodotPath)\static_extensions\*.c" />
 
     <_GodotJsLibraries Include="$(_BaseLibGodotPath)\js_library\**\*.js" />
     <_GodotPreJs Include="$(_BaseLibGodotPath)\pre_js\**\*.js" />
@@ -86,7 +83,7 @@
       <_GodotBundleFile Include="@(_GodotBundleAssembly);@(_GodotBundleCoreAssembly);@(_GodotBundleIcu)" />
       <_GodotBundleFile Include="@(WasmNativeAsset)" Condition=" '%(Extension)' != '.symbols' " />
       <_GodotBundleFile Include="$(_GodotRuntimePackNativeDir)dotnet.js;$(_GodotRuntimePackNativeDir)dotnet.runtime.js" />
-      <_GodotBundleFile Include="$(_BaseLibGodotPath)\libgodot.wasm" Condition=" '$(_GodotSideModule)' == 'true' " />
+      <_GodotBundleFile Include="$(_BaseLibGodotPath)\libgodot.wasm" />
     </ItemGroup>
 
     <Error Text="No assemblies to bundle for the web." Condition=" '@(_GodotBundleAssembly)' == '' " />
@@ -125,6 +122,6 @@
 
   <Target Name="GodotCheckLibGodotPath" BeforeTargets="Build">
     <Error Text="Cannot build with empty 'BaseLibGodotPath'." Condition=" $(_BaseLibGodotPath) == '' " />
-    <Error Text="Cannot find 'libgodot.a' or 'libgodot.wasm' in expected place." Condition=" !Exists('$(_BaseLibGodotPath)\libgodot.a') and '$(_GodotSideModule)' != 'true' " />
+    <Error Text="Cannot find 'libgodot.wasm' in '$(_BaseLibGodotPath)'." Condition=" !Exists('$(_BaseLibGodotPath)\libgodot.wasm') " />
   </Target>
 </Project>

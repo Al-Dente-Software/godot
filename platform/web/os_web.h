@@ -39,17 +39,6 @@
 
 #include <emscripten/html5.h>
 
-// Describes a GDExtension that is linked into the main module instead of being loaded with `dlopen()`.
-// .NET builds can't be linked as a relocatable main module, so this is how they support extensions.
-// The export generates one of these for each static extension, and registers it from a constructor.
-struct GodotWebStaticGDExtension {
-	const char *entry_symbol;
-	void *entry_function;
-	GodotWebStaticGDExtension *next;
-};
-
-extern "C" void godot_web_register_static_gdextension(GodotWebStaticGDExtension *p_extension);
-
 class OS_Web : public OS_Unix {
 	MainLoop *main_loop = nullptr;
 	List<AudioDriverWeb *> audio_drivers;
@@ -125,10 +114,6 @@ public:
 	void alert(const String &p_alert, const String &p_title = "ALERT!") override;
 
 	Error open_dynamic_library(const String &p_path, void *&p_library_handle, GDExtensionData *p_data = nullptr) override;
-#ifndef WEB_DLINK_ENABLED
-	Error close_dynamic_library(void *p_library_handle) override;
-	Error get_dynamic_library_symbol_handle(void *p_library_handle, const String &p_name, void *&p_symbol_handle, bool p_optional = false) override;
-#endif
 
 	Error move_to_trash(const String &p_path) override;
 

@@ -141,9 +141,6 @@ def create_template_zip(env, js, wasm, side, libgodot):
                 in_files.append(file)
                 out_files.append(files_dir.File(file.name))
 
-        if "libgodot" in libgodot:
-            in_files.append(libgodot["libgodot"])
-            out_files.append(libgodot_dir.File("libgodot.a"))
         in_files.append(libgodot["config"])
         out_files.append(libgodot_dir.File("config.json"))
 

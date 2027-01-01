@@ -125,6 +125,23 @@ Error EditorExportPlatformWeb::_write_or_error(const uint8_t *p_content, int p_s
 	return OK;
 }
 
+bool EditorExportPlatformWeb::_has_extensions_support(const Ref<EditorExportPreset> &p_preset) const {
+#ifdef MODULE_MONO_ENABLED
+	return true; // .NET loads Godot itself as a side module, so there's only one kind of template.
+#else
+	return p_preset->get("variant/extensions_support");
+#endif
+}
+
+void EditorExportPlatformWeb::_remove_libgodot(const String &p_dir) {
+	const String libgodot_dir = p_dir.path_join("libgodot");
+	Ref<DirAccess> da = DirAccess::open(libgodot_dir);
+	if (da.is_valid()) {
+		da->erase_contents_recursive();
+		DirAccess::remove_absolute(libgodot_dir);
+	}
+}
+
 void EditorExportPlatformWeb::_replace_strings(const HashMap<String, String> &p_replaces, Vector<uint8_t> &r_template) {
 	String str_template = String::utf8(reinterpret_cast<const char *>(r_template.ptr()), r_template.size());
 	String out;
@@ -246,7 +263,7 @@ Error EditorExportPlatformWeb::_build_pwa(const Ref<EditorExportPreset> &p_prese
 	// Service worker
 	const String dir = p_path.get_base_dir();
 	const String name = p_path.get_file().get_basename();
-	bool extensions = (bool)p_preset->get("variant/extensions_support");
+	bool extensions = _has_extensions_support(p_preset);
 	bool ensure_crossorigin_isolation_headers = (bool)p_preset->get("progressive_web_app/ensure_cross_origin_isolation_headers");
 	HashMap<String, String> replaces;
 	replaces["___GODOT_VERSION___"] = String::num_int64(OS::get_singleton()->get_unix_time()) + "|" + String::num_int64(OS::get_singleton()->get_ticks_usec());
@@ -370,14 +387,10 @@ void EditorExportPlatformWeb::get_preset_features(const Ref<EditorExportPreset> 
 	} else {
 		r_features->push_back("nothreads");
 	}
-	if (p_preset->get("variant/extensions_support").operator bool()) {
+	if (_has_extensions_support(p_preset)) {
 		r_features->push_back("web_extensions");
 	} else {
 		r_features->push_back("web_noextensions");
-#ifdef MODULE_MONO_ENABLED
-		// .NET links the final binary on export, so it can include extensions built as static libraries.
-		r_features->push_back("web_static_extensions");
-#endif
 	}
 	r_features->push_back("wasm32");
 }
@@ -386,7 +399,9 @@ void EditorExportPlatformWeb::get_export_options(List<ExportOption> *r_options) 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "custom_template/debug", PROPERTY_HINT_GLOBAL_FILE, "*.zip"), ""));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "custom_template/release", PROPERTY_HINT_GLOBAL_FILE, "*.zip"), ""));
 
+#ifndef MODULE_MONO_ENABLED
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "variant/extensions_support"), false)); // GDExtension support.
+#endif
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "variant/thread_support"), false, true)); // Thread support (i.e. run with or without COEP/COOP headers).
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "vram_texture_compression/for_desktop"), true)); // S3TC
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "vram_texture_compression/for_mobile"), false)); // ETC or ETC2, depending on renderer
@@ -447,16 +462,12 @@ Ref<Texture2D> EditorExportPlatformWeb::get_logo() const {
 bool EditorExportPlatformWeb::has_valid_export_configuration(const Ref<EditorExportPreset> &p_preset, String &r_error, bool &r_missing_templates, bool p_debug) const {
 	String err;
 	bool valid = false;
-	bool extensions = (bool)p_preset->get("variant/extensions_support");
+	bool extensions = _has_extensions_support(p_preset);
 	bool thread_support = (bool)p_preset->get("variant/thread_support");
 
 #ifdef MODULE_MONO_ENABLED
 	// Web export is still a work in progress, keep a message as a warning.
 	err += TTR("Exporting to Web when using C#/.NET is experimental.") + "\n";
-	if (extensions) {
-		r_error += TTR("Exporting C#/.NET with GDExtensions is currently not supported.") + "\n";
-		return false;
-	}
 #endif
 
 	// Look for export templates (first official, and if defined custom templates).
@@ -534,7 +545,7 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 	String template_path = p_debug ? custom_debug : custom_release;
 	template_path = template_path.strip_edges();
 	if (template_path.is_empty()) {
-		bool extensions = (bool)p_preset->get("variant/extensions_support");
+		bool extensions = _has_extensions_support(p_preset);
 		bool thread_support = (bool)p_preset->get("variant/thread_support");
 		template_path = find_export_template(_get_template_name(extensions, thread_support, p_debug));
 	}
@@ -547,9 +558,10 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 	Error error = OK;
 
 #ifdef MODULE_MONO_ENABLED
-	// The .NET export plugin needs the static LibGodot payload before export
-	// begins, but the regular template files should retain their usual place in
-	// the export lifecycle.
+	// A failed export can leave files that don't belong to this template.
+	_remove_libgodot(base_dir);
+	// The .NET export plugin links against LibGodot, so it needs these files before the export begins.
+	// The regular template files should retain their usual place in the export lifecycle.
 	error = _extract_template(template_path, base_dir, base_name, pwa, TEMPLATE_EXTRACT_LIBGODOT);
 	if (error) {
 		// Message is supplied by the subroutine method.
@@ -663,13 +675,9 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 		}
 	}
 
-	// Remove libgodot related files if they exist.
-	String libgodot_dir = base_dir.path_join("libgodot");
-	if (DirAccess::exists(libgodot_dir)) {
-		Ref<DirAccess> libgodot_dir_da = DirAccess::open(libgodot_dir);
-		libgodot_dir_da->erase_contents_recursive();
-		DirAccess::remove_absolute(libgodot_dir);
-	}
+#ifdef MODULE_MONO_ENABLED
+	_remove_libgodot(base_dir);
+#endif
 
 	return OK;
 }

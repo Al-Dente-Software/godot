@@ -252,7 +252,7 @@ namespace GodotTools.Export
                 else
                     customProperties.Add($"WasmEnableThreads=false");
                 customProperties.Add($"BaseLibGodotPath=\"{Path.Combine(baseDir, "libgodot")}\"");
-                WebStaticExtensions.Prepare(features, Path.Combine(baseDir, "libgodot", "static_extensions"));
+                WebExtensions.Prepare(features, Path.Combine(baseDir, "libgodot", "extensions"));
             }
 
             List<string> outputPaths = new();

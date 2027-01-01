@@ -36,8 +36,8 @@ const Godot = async (moduleConfig) => { // eslint-disable-line no-unused-vars
 	// [JSImport]/[JSExport] still didn't work.
 	delete moduleConfig['instantiateWasm'];
 
-	// The main module loads Godot itself, it was linked against "libgodot.wasm". Only the GDExtensions are left.
-	moduleConfig['dynamicLibraries'] = (moduleConfig['dynamicLibraries'] || []).filter((lib) => !lib.endsWith('.side.wasm'));
+	// The main module was linked against Godot and the GDExtensions, so it loads them itself.
+	moduleConfig['dynamicLibraries'] = [];
 
 	// Depends on "dotnet.native.wasm" being in place of "godot.wasm".
 	const loadPath = moduleConfig['locateFile']('dotnet.native.wasm');
