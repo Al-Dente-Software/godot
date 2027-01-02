@@ -1,4 +1,4 @@
-<Project>
+<Project TreatAsLocalProperty="RuntimeIdentifier">
   <PropertyGroup>
     <CustomLibGodotPath></CustomLibGodotPath>
   </PropertyGroup>
@@ -10,6 +10,11 @@
     browser runtime. Set it in Directory.Build.props, it has to be known before the project file is read.
     -->
     <GodotWebRuntime Condition=" '$(GodotWebRuntime)' == '' ">Mono</GodotWebRuntime>
+    <!--
+    Microsoft is writing its own threaded CoreCLR for the browser, as a separate runtime: browser-threads-wasm. Set
+    this to use it instead of browser-wasm. It needs our build of it too, which can run compiled code on threads.
+    -->
+    <RuntimeIdentifier Condition=" '$(GodotWebRuntimeIdentifier)' != '' ">$(GodotWebRuntimeIdentifier)</RuntimeIdentifier>
     <UseMonoRuntime>true</UseMonoRuntime>
     <UseMonoRuntime Condition=" '$(GodotWebRuntime)' == 'CoreCLR' ">false</UseMonoRuntime>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks> <!-- Currently needs unsafe. -->

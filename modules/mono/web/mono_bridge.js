@@ -44,6 +44,10 @@ const Godot = async (moduleConfig) => { // eslint-disable-line no-unused-vars
 	// Get preloaded wasm.
 	let preloadedWasm = moduleConfig['getPreloadedWasm']();
 
+	// Microsoft's threaded CoreCLR would start .NET in a worker, but Godot needs the page's canvas, input and sound.
+	// Other runtimes don't know this setting, and always start on the page.
+	globalThis['dotnetHostOnPage'] = true;
+
 	// dynamic module import.
 	const dotnetjs = await import('./_framework/dotnet.js');
 	const dotnet = dotnetjs.dotnet;
