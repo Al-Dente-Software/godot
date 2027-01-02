@@ -127,7 +127,8 @@ def install_sdk(toolchain, runtime, flavor):
         ("DOTNET_CLI_HOME", home),
         ("DOTNET_MULTILEVEL_LOOKUP", 0),
         # Where Emscripten can build the system libraries it's missing, the SDK's own cache is read-only.
-        ("WasmCachePath", (toolchain / "em-cache").as_posix()),
+        # An SDK clears the cache that another one used last, which breaks exports that run at the same time.
+        ("WasmCachePath", (toolchain / f"em-cache{flavor.suffix}").as_posix()),
         # The editor is built for an older .NET, and this SDK only has a preview of 12.
         ("DOTNET_ROLL_FORWARD", "LatestMajor"),
         ("DOTNET_ROLL_FORWARD_TO_PRERELEASE", 1),
