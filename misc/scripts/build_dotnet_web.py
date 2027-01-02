@@ -210,6 +210,10 @@ def main():
         run(EDITOR, "--headless", "--generate-mono-glue", "modules/mono/glue", env=env)
         run(sys.executable, "modules/mono/build_scripts/build_assemblies.py", "--godot-output-dir=bin",
             "--godot-platform=windows", env=env)  # fmt: skip
+        # A rebuild has the same version, so NuGet would keep using the previous packages. Each .NET SDK has its own.
+        for package in toolchain.glob("dotnet*-home/.nuget/packages/godot*/*"):
+            if package.name.startswith(f"{version.major}.{version.minor}."):
+                shutil.rmtree(package)
     for target in ("template_debug", "template_release"):
         if target in args.steps:
             build_template(toolchain, target, args.jobs)
