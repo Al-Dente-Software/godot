@@ -43,6 +43,8 @@
     <WasmFingerprintAssets>false</WasmFingerprintAssets>
     <CompressionEnabled>false</CompressionEnabled>
     <WasmEnableHotReload>false</WasmEnableHotReload>
+    <!-- The WebAssembly SDK would add the project's .json files and wwwroot, and a game's files are exported by Godot. -->
+    <EnableDefaultContentItems>false</EnableDefaultContentItems>
   </PropertyGroup>
   <!-- Unlike Mono's, CoreCLR's compiled assemblies are made into a bundle by the WebAssembly SDK only. -->
   <Import Sdk="Microsoft.NET.Sdk.WebAssembly" Project="Sdk.props" Condition=" '$(GodotWebRuntime)' == 'CoreCLR' " />
