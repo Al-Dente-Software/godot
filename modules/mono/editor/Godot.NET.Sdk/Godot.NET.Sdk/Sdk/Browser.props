@@ -5,8 +5,13 @@
 
   <PropertyGroup>
     <OutputType>exe</OutputType>
-    <!-- The threaded and AOT browser runtimes are Mono, and gd_mono.cpp expects its embedding behavior. -->
+    <!--
+    Mono is the default: .NET 11's threaded browser runtime. CoreCLR needs .NET 12 with our build of its threaded
+    browser runtime. Set it in Directory.Build.props, it has to be known before the project file is read.
+    -->
+    <GodotWebRuntime Condition=" '$(GodotWebRuntime)' == '' ">Mono</GodotWebRuntime>
     <UseMonoRuntime>true</UseMonoRuntime>
+    <UseMonoRuntime Condition=" '$(GodotWebRuntime)' == 'CoreCLR' ">false</UseMonoRuntime>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks> <!-- Currently needs unsafe. -->
 
     <PublishTrimmed>true</PublishTrimmed>
@@ -25,6 +30,22 @@
     <WasmInitialHeapSize>32MB</WasmInitialHeapSize> <!-- -sINITIAL_MEMORY= -->
     <EmccStackSize>5120KB</EmccStackSize> <!-- -sSTACK_SIZE= -->
   </PropertyGroup>
+
+  <PropertyGroup Condition=" '$(GodotWebRuntime)' == 'CoreCLR' ">
+    <!-- Compiles all C# ahead of time, .NET's own assemblies too. Without it everything is interpreted. -->
+    <PublishReadyToRun Condition=" '$(PublishReadyToRun)' == '' ">true</PublishReadyToRun>
+    <!--
+    Compiles the assemblies together. On its own an assembly can't include all the code it needs of generics
+    from others, like enumerating a Dictionary<string, double>, which would then be interpreted.
+    -->
+    <PublishReadyToRunComposite Condition=" '$(PublishReadyToRunComposite)' == '' ">true</PublishReadyToRunComposite>
+    <!-- The engine's loader expects plain names, and the files come from Godot's export instead of ASP.NET. -->
+    <WasmFingerprintAssets>false</WasmFingerprintAssets>
+    <CompressionEnabled>false</CompressionEnabled>
+    <WasmEnableHotReload>false</WasmEnableHotReload>
+  </PropertyGroup>
+  <!-- Unlike Mono's, CoreCLR's compiled assemblies are made into a bundle by the WebAssembly SDK only. -->
+  <Import Sdk="Microsoft.NET.Sdk.WebAssembly" Project="Sdk.props" Condition=" '$(GodotWebRuntime)' == 'CoreCLR' " />
 
   <PropertyGroup>
     <!--

@@ -12,6 +12,8 @@
     <TrimmerRootAssembly Include="GodotSharp" Condition="'$(EnableGodotDotNetPreview)' != 'true' and '$(DisableImplicitGodotSharpReferences)' != 'true'" />
     <TrimmerRootAssembly Include="Godot.Bindings" Condition="'$(EnableGodotDotNetPreview)' == 'true'" />
     <TrimmerRootAssembly Include="$(TargetName)" />
+    <!-- CoreCLR's host calls into it, also when the project has no [JSImport] or [JSExport] that would keep it. -->
+    <TrimmerRootAssembly Include="System.Runtime.InteropServices.JavaScript" Condition=" '$(GodotWebRuntime)' == 'CoreCLR' " />
 
     <!--
     Some scenarios need marshal-ilgen if marshaling is not disabled https://github.com/dotnet/android/issues/7276.
@@ -32,6 +34,10 @@
     <GodotEmccExtraLDFlag Include="-sMAIN_MODULE=2" />
     <!-- Emscripten 6.0.6 and newer leave out the C++ libraries by default. -->
     <GodotEmccExtraLDFlag Include="-sDEFAULT_TO_CXX=1" />
+
+    <!-- CoreCLR's targets only link static libraries and objects from NativeLibrary. -->
+    <_GodotSideModule Include="$(_BaseLibGodotPath)\libgodot.wasm;$(_BaseLibGodotPath)\extensions\*.wasm" />
+    <GodotEmccExtraLDFlag Include="@(_GodotSideModule->'&quot;%(FullPath)&quot;'->Replace('\', '/'))" Condition=" '$(GodotWebRuntime)' == 'CoreCLR' " />
 
     <_GodotJsLibraries Include="$(_BaseLibGodotPath)\js_library\**\*.js" />
     <_GodotPreJs Include="$(_BaseLibGodotPath)\pre_js\**\*.js" />
@@ -64,7 +70,7 @@
   built around ASP.NET's static web assets. This makes the same layout: the published assemblies, the native
   files we linked, the .NET loader, and the loader's configuration for modules/mono/web/mono_bridge.js.
   -->
-  <Target Name="GodotGenerateAppBundle" AfterTargets="WasmTriggerPublishApp" Condition=" '$(WasmBuildingForNestedPublish)' != 'true' ">
+  <Target Name="GodotGenerateAppBundle" AfterTargets="WasmTriggerPublishApp" Condition=" '$(WasmBuildingForNestedPublish)' != 'true' and '$(GodotWebRuntime)' != 'CoreCLR' ">
     <PropertyGroup>
       <_GodotRuntimePackNativeDir>@(ResolvedRuntimePack->'%(PackageDirectory)/runtimes/browser-wasm/native/')</_GodotRuntimePackNativeDir>
       <_GodotFrameworkDir>$([MSBuild]::NormalizeDirectory('$(PublishDir)', 'AppBundle', '_framework'))</_GodotFrameworkDir>
@@ -108,6 +114,23 @@
     <Copy SourceFiles="@(_GodotBundleFile)" DestinationFolder="$(_GodotFrameworkDir)" />
     <WriteLinesToFile File="$(_GodotFrameworkDir)godot.boot.js" Lines="$([MSBuild]::Escape('$(_GodotBootConfig)'))" Overwrite="true" />
   </Target>
+
+  <!-- The WebAssembly SDK already made the bundle, with the configuration in dotnet.js. -->
+  <Target Name="GodotCopyAppBundle" AfterTargets="Publish" Condition=" '$(WasmBuildingForNestedPublish)' != 'true' and '$(GodotWebRuntime)' == 'CoreCLR' ">
+    <PropertyGroup>
+      <_GodotFrameworkDir>$([MSBuild]::NormalizeDirectory('$(PublishDir)', 'AppBundle', '_framework'))</_GodotFrameworkDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_GodotBundleFile Include="$(PublishDir)wwwroot\_framework\**" Exclude="**\*.map;**\*.symbols;**\*.pdb" />
+    </ItemGroup>
+    <Error Text="No files to bundle for the web in '$(PublishDir)wwwroot'." Condition=" '@(_GodotBundleFile)' == '' " />
+    <RemoveDir Directories="$(_GodotFrameworkDir)" />
+    <Copy SourceFiles="@(_GodotBundleFile)" DestinationFiles="@(_GodotBundleFile->'$(_GodotFrameworkDir)%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="$(_BaseLibGodotPath)\libgodot.wasm" DestinationFolder="$(_GodotFrameworkDir)" />
+    <WriteLinesToFile File="$(_GodotFrameworkDir)godot.boot.js" Lines="export const config = {}%3B" Overwrite="true" />
+  </Target>
+
+  <Import Sdk="Microsoft.NET.Sdk.WebAssembly" Project="Sdk.targets" Condition=" '$(GodotWebRuntime)' == 'CoreCLR' " />
 
   <!--
   The runtime's runtime.c includes the generated table of native call signatures, but .NET doesn't list the table as
